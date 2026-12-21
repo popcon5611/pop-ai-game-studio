@@ -1,0 +1,10 @@
+{
+  "name": "POP AI GAME STUDIO",
+  "short_name": "POP Studio",
+  "description": "Local-first No-Code 2D/3D Game Creation Studio",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0D17",
+  "theme_color": "#A855F7",
+  "orientation": "any"
+}

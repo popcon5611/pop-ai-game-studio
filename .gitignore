@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-server/
+data/
+.runtime/
+test-results/
+.env
+.env.*
+*.sqlite*
+*.log
+*.pem
+*.key
+*.pfx
+*.zip

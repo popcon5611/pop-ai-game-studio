@@ -1,0 +1,557 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { SceneDefinition, SceneEntity } from '../../shared/schema/projectSchema.js';
+import { buildTerrain3DMesh } from '../world-studio/terrain3dMesh.js';
+import {
+  Runtime3DState,
+  Virtual3DInput,
+  apply3DCollectible,
+  apply3DInteractHit,
+  createInitial3DState,
+  evaluate3DWin,
+} from './runtime3dRules.js';
+
+export interface Telemetry3DRuntime {
+  fps: number;
+  frameTimeMs: number;
+  objects: number;
+  triangles: number;
+  drawCalls: number;
+  rendererName: string;
+  state: Runtime3DState;
+  playerPos: { x: number; y: number; z: number } | null;
+}
+
+export interface Three3DCallbacks {
+  onTelemetry: (t: Telemetry3DRuntime) => void;
+  onError: (msg: string) => void;
+}
+
+export class Three3DRuntimeController {
+  private cleanupFn: (() => void) | null = null;
+  private mountGeneration = 0;
+  private paused = false;
+  private restartRequested = false;
+  private requestedCameraMode: Runtime3DState['cameraMode'] | null = null;
+  private readonly virtualInput: Virtual3DInput = {
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+    jump: false,
+    sprint: false,
+    interact: false,
+  };
+
+  setVirtualInput(key: keyof Virtual3DInput, pressed: boolean): void {
+    this.virtualInput[key] = pressed;
+  }
+
+  setPaused(next: boolean): void {
+    this.paused = next;
+  }
+
+  cycleCameraMode(): void {
+    const order: Array<Runtime3DState['cameraMode']> = ['third_person', 'first_person', 'top_down'];
+    const cur = this.requestedCameraMode ?? 'third_person';
+    this.requestedCameraMode = order[(order.indexOf(cur) + 1) % order.length];
+  }
+
+  setCameraMode(mode: Runtime3DState['cameraMode']): void {
+    this.requestedCameraMode = mode;
+  }
+
+  restart(parent: HTMLElement, sourceScene: SceneDefinition, callbacks: Three3DCallbacks): void {
+    this.destroy();
+    void this.mount(parent, sourceScene, callbacks);
+  }
+
+  async mount(parent: HTMLElement, sourceScene: SceneDefinition, callbacks: Three3DCallbacks): Promise<void> {
+    this.destroy();
+    const myGen = ++this.mountGeneration;
+    this.paused = false;
+    this.restartRequested = false;
+
+    const sceneSnapshot: SceneDefinition = structuredClone(sourceScene);
+    let disposed = false;
+
+    try {
+      await RAPIER.init();
+      if (disposed || myGen !== this.mountGeneration) return;
+
+      const width = parent.clientWidth || 800;
+      const height = parent.clientHeight || 480;
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      renderer.setSize(width, height);
+      renderer.shadowMap.enabled = sceneSnapshot.environment3d?.shadowsEnabled ?? true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      parent.innerHTML = '';
+      parent.appendChild(renderer.domElement);
+
+      let rendererName = 'WebGL';
+      try {
+        const gl = renderer.getContext();
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        if (dbg) rendererName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || 'WebGL');
+      } catch {
+        // ignore
+      }
+
+      const threeScene = new THREE.Scene();
+      const env = sceneSnapshot.environment3d;
+      threeScene.background = new THREE.Color(env?.skyColor ?? '#1E293B');
+      if (env?.fogEnabled) {
+        threeScene.fog = new THREE.Fog(env.fogColor, env.fogNear, env.fogFar);
+      }
+
+      const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 300);
+      threeScene.add(new THREE.AmbientLight(env?.ambientColor ?? '#CBD5E1', env?.ambientIntensity ?? 0.7));
+      const sun = new THREE.DirectionalLight(env?.sunColor ?? '#FEF3C7', env?.sunIntensity ?? 1.4);
+      const sp = env?.sunPosition ?? { x: 20, y: 30, z: 15 };
+      sun.position.set(sp.x, sp.y, sp.z);
+      if (renderer.shadowMap.enabled) {
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(1024, 1024);
+        const d = 28;
+        sun.shadow.camera.left = -d;
+        sun.shadow.camera.right = d;
+        sun.shadow.camera.top = d;
+        sun.shadow.camera.bottom = -d;
+      }
+      threeScene.add(sun);
+
+      if (env?.waterEnabled) {
+        const water = new THREE.Mesh(
+          new THREE.PlaneGeometry(80, 80),
+          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.65 })
+        );
+        water.rotation.x = -Math.PI / 2;
+        water.position.y = env.waterLevel ?? -0.05;
+        threeScene.add(water);
+      }
+
+      const world = new RAPIER.World({ x: 0, y: sceneSnapshot.gravity || -9.81, z: 0 });
+      const loader = new GLTFLoader();
+      const modelCache = new Map<string, THREE.Object3D>();
+
+      // V0.4 Terrain3D Heightmap Mesh + Rapier Trimesh Collider
+      let hasTerrain = sceneSnapshot.entities.some((e) => e.kind === 'terrain' || e.components.collider3d);
+      if (sceneSnapshot.terrain3d && sceneSnapshot.terrain3d.heights.length > 0) {
+        const terrainMesh = buildTerrain3DMesh(THREE, sceneSnapshot.terrain3d);
+        threeScene.add(terrainMesh);
+        const posArr = terrainMesh.geometry.attributes.position.array as Float32Array;
+        const idxArr = terrainMesh.geometry.index?.array;
+        if (idxArr) {
+          const tBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+          world.createCollider(
+            RAPIER.ColliderDesc.trimesh(posArr, new Uint32Array(idxArr)).setFriction(0.85),
+            tBody
+          );
+          hasTerrain = true;
+        }
+      }
+
+      // Safety fallback floor collider if no terrain exists
+      if (!hasTerrain) {
+        const fbBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0));
+        world.createCollider(RAPIER.ColliderDesc.cuboid(40, 0.5, 40), fbBody);
+      }
+
+      let runState: Runtime3DState = createInitial3DState(sceneSnapshot);
+      this.requestedCameraMode = runState.cameraMode;
+
+      let playerBody: RAPIER.RigidBody | null = null;
+      let playerMesh: THREE.Object3D | null = null;
+      let playerEntity: SceneEntity | null = null;
+      const dynamicBodies: Array<{ body: RAPIER.RigidBody; mesh: THREE.Object3D }> = [];
+      const collectibles: Array<{ entity: SceneEntity; mesh: THREE.Object3D; active: boolean }> = [];
+      const interactables: Array<{ entity: SceneEntity; mesh: THREE.Object3D; hits: number; active: boolean }> = [];
+      const winZones: Array<{ entity: SceneEntity; mesh: THREE.Object3D }> = [];
+      const portals: Array<{ entity: SceneEntity; mesh: THREE.Object3D }> = [];
+
+      const groupMap = new Map(sceneSnapshot.groups.map((g) => [g.id, g]));
+      const visibleEntities = sceneSnapshot.entities.filter(
+        (e) => e.visible && (!e.groupId || groupMap.get(e.groupId)?.visible !== false)
+      );
+
+      for (const ent of visibleEntities) {
+        const holder = new THREE.Group();
+        holder.position.set(ent.position.x, ent.position.y, ent.position.z);
+        holder.rotation.set(
+          (ent.rotation.x * Math.PI) / 180,
+          (ent.rotation.y * Math.PI) / 180,
+          (ent.rotation.z * Math.PI) / 180
+        );
+        holder.scale.set(ent.scale.x || 1, ent.scale.y || 1, ent.scale.z || 1);
+        threeScene.add(holder);
+
+        if (ent.kind === 'light_3d' || ent.components.light3d) {
+          const lc = ent.components.light3d;
+          const pt = new THREE.PointLight(lc?.color ?? '#FDE047', lc?.intensity ?? 3, lc?.distance ?? 20);
+          holder.add(pt);
+          continue;
+        }
+
+        const mr = ent.components.meshRenderer;
+        if (mr?.modelUrl) {
+          const cached = modelCache.get(mr.modelUrl);
+          if (cached) {
+            holder.add(cached.clone(true));
+          } else {
+            loader.load(
+              mr.modelUrl,
+              (gltf) => {
+                if (disposed) return;
+                gltf.scene.traverse((c) => {
+                  const m = c as THREE.Mesh;
+                  if (m.isMesh) {
+                    m.castShadow = mr.castShadow ?? true;
+                    m.receiveShadow = mr.receiveShadow ?? true;
+                  }
+                });
+                modelCache.set(mr.modelUrl!, gltf.scene);
+                holder.add(gltf.scene.clone(true));
+              },
+              undefined,
+              () => {
+                if (disposed) return;
+                holder.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: ent.color })));
+              }
+            );
+          }
+        } else {
+          const mc = ent.components.material3d;
+          const prim = mr?.primitive ?? 'box';
+          const geo =
+            prim === 'sphere'
+              ? new THREE.SphereGeometry(0.6, 16, 12)
+              : prim === 'cylinder'
+              ? new THREE.CylinderGeometry(0.5, 0.5, 1, 14)
+              : new THREE.BoxGeometry(1, 1, 1);
+          const mat = new THREE.MeshStandardMaterial({
+            color: mc?.color ?? ent.color ?? '#94A3B8',
+            metalness: mc?.metalness ?? 0.15,
+            roughness: mc?.roughness ?? 0.7,
+          });
+          const m = new THREE.Mesh(geo, mat);
+          m.castShadow = mr?.castShadow ?? true;
+          m.receiveShadow = mr?.receiveShadow ?? true;
+          holder.add(m);
+        }
+
+        const colCfg = ent.components.collider3d;
+        const rbCfg = ent.components.rigidbody3d;
+
+        if (ent.kind === 'player' || ent.components.characterController3d) {
+          playerMesh = holder;
+          playerEntity = ent;
+          const desc = RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(ent.position.x, Math.max(1.0, ent.position.y), ent.position.z)
+            .lockRotations();
+          playerBody = world.createRigidBody(desc);
+          world.createCollider(RAPIER.ColliderDesc.capsule(0.45, 0.38).setFriction(0.2), playerBody);
+        } else if (colCfg && !colCfg.isTrigger && rbCfg) {
+          const desc =
+            rbCfg.bodyType === 'dynamic'
+              ? RAPIER.RigidBodyDesc.dynamic().setTranslation(ent.position.x, ent.position.y, ent.position.z)
+              : RAPIER.RigidBodyDesc.fixed().setTranslation(ent.position.x, ent.position.y, ent.position.z);
+          const body = world.createRigidBody(desc);
+          const sx = Math.max(0.2, (colCfg.size?.x ?? ent.scale.x ?? 1) * 0.5);
+          const sy = Math.max(0.2, (colCfg.size?.y ?? ent.scale.y ?? 1) * 0.5);
+          const sz = Math.max(0.2, (colCfg.size?.z ?? ent.scale.z ?? 1) * 0.5);
+          const cDesc =
+            colCfg.shape === 'sphere'
+              ? RAPIER.ColliderDesc.ball(colCfg.radius ?? 0.6)
+              : RAPIER.ColliderDesc.cuboid(sx, sy, sz);
+          world.createCollider(cDesc, body);
+          if (rbCfg.bodyType === 'dynamic') {
+            dynamicBodies.push({ body, mesh: holder });
+          }
+        }
+
+        if (ent.components.collectible) collectibles.push({ entity: ent, mesh: holder, active: true });
+        if (ent.components.interactable3d) interactables.push({ entity: ent, mesh: holder, hits: 0, active: true });
+        if (ent.components.winCondition) winZones.push({ entity: ent, mesh: holder });
+        if (ent.components.sceneTransition) portals.push({ entity: ent, mesh: holder });
+      }
+
+      const pressedKeys = new Set<string>();
+      let yaw = 0;
+      let interactCooldown = 0;
+
+      const onKeyDown = (e: KeyboardEvent) => {
+        const code = e.code;
+        pressedKeys.add(code);
+        if (code === 'KeyV') {
+          this.cycleCameraMode();
+        }
+      };
+      const onKeyUp = (e: KeyboardEvent) => {
+        pressedKeys.delete(e.code);
+      };
+      const onMouseMove = (e: MouseEvent) => {
+        if (document.pointerLockElement === renderer.domElement) {
+          yaw -= e.movementX * 0.0025;
+        }
+      };
+      const onCanvasClick = () => {
+        if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+          try {
+            Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {});
+          } catch {
+            // optional pointer lock
+          }
+        }
+      };
+
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('keyup', onKeyUp);
+      window.addEventListener('mousemove', onMouseMove);
+      renderer.domElement.addEventListener('click', onCanvasClick);
+
+      const ro = new ResizeObserver((entries) => {
+        const r = entries[0]?.contentRect;
+        if (!r || r.width < 80 || r.height < 80) return;
+        camera.aspect = r.width / r.height;
+        camera.updateProjectionMatrix();
+        renderer.setSize(Math.floor(r.width), Math.floor(r.height));
+      });
+      ro.observe(parent);
+
+      let lastTime = performance.now();
+      let accumulator = 0;
+      let lastHudEmit = 0;
+      const FIXED_STEP = 1 / 60;
+
+      const emit = (dtMs: number) => {
+        const pPos = playerBody ? playerBody.translation() : null;
+        const telemetry: Telemetry3DRuntime = {
+          fps: dtMs > 0 ? Math.min(144, Math.round(1000 / dtMs)) : 60,
+          frameTimeMs: Number(dtMs.toFixed(1)),
+          objects: visibleEntities.length,
+          triangles: renderer.info.render.triangles,
+          drawCalls: renderer.info.render.calls,
+          rendererName,
+          state: runState,
+          playerPos: pPos ? { x: Number(pPos.x.toFixed(2)), y: Number(pPos.y.toFixed(2)), z: Number(pPos.z.toFixed(2)) } : null,
+        };
+        (window as unknown as { __POP_RUNTIME_3D__?: Telemetry3DRuntime }).__POP_RUNTIME_3D__ = telemetry;
+        callbacks.onTelemetry(telemetry);
+      };
+
+      renderer.setAnimationLoop(() => {
+        if (disposed) return;
+        const now = performance.now();
+        const dtSec = Math.min(0.1, (now - lastTime) / 1000);
+        const dtMs = now - lastTime;
+        lastTime = now;
+
+        if (this.requestedCameraMode && this.requestedCameraMode !== runState.cameraMode) {
+          runState = { ...runState, cameraMode: this.requestedCameraMode };
+        }
+
+        if (!this.paused && runState.status === 'running') {
+          // Player movement
+          if (playerBody && playerMesh && playerEntity?.components.characterController3d) {
+            const cc = playerEntity.components.characterController3d;
+            const fwd = pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp') || this.virtualInput.forward;
+            const bwd = pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown') || this.virtualInput.backward;
+            const lft = pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft') || this.virtualInput.left;
+            const rgt = pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight') || this.virtualInput.right;
+            const jmp = pressedKeys.has('Space') || this.virtualInput.jump;
+            const spr = pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight') || this.virtualInput.sprint;
+            const act = pressedKeys.has('KeyE') || this.virtualInput.interact;
+
+            const speed = spr ? cc.moveSpeed * cc.runMultiplier : cc.moveSpeed;
+            const moveZ = (bwd ? 1 : 0) - (fwd ? 1 : 0);
+            const moveX = (rgt ? 1 : 0) - (lft ? 1 : 0);
+            const curVel = playerBody.linvel();
+            let vy = curVel.y;
+
+            const nearFloor = Math.abs(vy) < 0.25;
+            if (jmp && nearFloor) {
+              vy = cc.jumpForce;
+            }
+
+            const cosY = Math.cos(yaw);
+            const sinY = Math.sin(yaw);
+            const vx = (moveX * cosY + moveZ * sinY) * speed;
+            const vz = (moveZ * cosY - moveX * sinY) * speed;
+            playerBody.setLinvel({ x: vx, y: vy, z: vz }, true);
+          }
+
+          // Fixed-step Rapier physics runs every frame even if scene has no player controller
+          accumulator += dtSec;
+          while (accumulator >= FIXED_STEP) {
+            world.step();
+            accumulator -= FIXED_STEP;
+          }
+
+          if (playerBody && playerMesh && playerEntity?.components.characterController3d) {
+            const cc = playerEntity.components.characterController3d;
+            const act = pressedKeys.has('KeyE') || this.virtualInput.interact;
+            const updatedPos = playerBody.translation();
+            const curLin = playerBody.linvel();
+            // Fall-through safety recovery
+            if (updatedPos.y < -10) {
+              playerBody.setTranslation({ x: playerEntity.position.x, y: 2, z: playerEntity.position.z }, true);
+              playerBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+            }
+
+            playerMesh.position.set(updatedPos.x, updatedPos.y - 0.85, updatedPos.z);
+            if (Math.abs(curLin.x) + Math.abs(curLin.z) > 0.1) {
+              playerMesh.rotation.y = Math.atan2(curLin.x, curLin.z);
+            }
+
+            // Camera Follow Modes
+            if (runState.cameraMode === 'first_person') {
+              camera.position.set(updatedPos.x, updatedPos.y + 0.65, updatedPos.z);
+              camera.lookAt(updatedPos.x - Math.sin(yaw) * 8, updatedPos.y + 0.55, updatedPos.z - Math.cos(yaw) * 8);
+            } else if (runState.cameraMode === 'top_down') {
+              camera.position.set(updatedPos.x, updatedPos.y + 18, updatedPos.z + 8);
+              camera.lookAt(updatedPos.x, updatedPos.y, updatedPos.z);
+            } else {
+              camera.position.lerp(
+                new THREE.Vector3(updatedPos.x + Math.sin(yaw) * 8.5, updatedPos.y + 4.8, updatedPos.z + Math.cos(yaw) * 8.5),
+                0.14
+              );
+              camera.lookAt(updatedPos.x, updatedPos.y + 0.8, updatedPos.z);
+            }
+
+            // Collectibles overlap
+            for (const c of collectibles) {
+              if (!c.active) continue;
+              const dist = Math.hypot(
+                updatedPos.x - c.mesh.position.x,
+                updatedPos.z - c.mesh.position.z
+              );
+              if (dist < 1.65) {
+                c.active = false;
+                c.mesh.visible = false;
+                runState = apply3DCollectible(runState, c.entity.components.collectible!);
+                emit(dtMs);
+              }
+            }
+
+            // Interactables / Mining
+            interactCooldown = Math.max(0, interactCooldown - dtSec);
+            let nearestHint = '';
+            for (const item of interactables) {
+              if (!item.active) continue;
+              const dist = Math.hypot(updatedPos.x - item.mesh.position.x, updatedPos.z - item.mesh.position.z);
+              if (dist <= cc.interactRange) {
+                nearestHint = item.entity.components.interactable3d!.labelTh;
+                if (act && interactCooldown <= 0) {
+                  interactCooldown = 0.28;
+                  item.hits += 1;
+                  const res = apply3DInteractHit(runState, item.hits, item.entity.components.interactable3d!);
+                  runState = res.nextState;
+                  if (res.completed) {
+                    item.active = false;
+                    item.mesh.visible = false;
+                  }
+                  emit(dtMs);
+                  break;
+                }
+              }
+            }
+            if (nearestHint !== runState.promptText && interactCooldown <= 0) {
+              runState = { ...runState, promptText: nearestHint };
+            }
+
+            // Win Zones
+            for (const wz of winZones) {
+              const dist = Math.hypot(updatedPos.x - wz.mesh.position.x, updatedPos.z - wz.mesh.position.z);
+              if (dist < 2.2) {
+                const check = evaluate3DWin(runState, wz.entity.components.winCondition!);
+                if (check.won) {
+                  runState = { ...runState, status: 'won', endMessage: check.message };
+                  emit(dtMs);
+                }
+              }
+            }
+
+            // Scene Transition Portals
+            for (const portal of portals) {
+              const dist = Math.hypot(updatedPos.x - portal.mesh.position.x, updatedPos.z - portal.mesh.position.z);
+              if (dist < 2.4 && portal.entity.components.sceneTransition) {
+                const st = portal.entity.components.sceneTransition;
+                runState = {
+                  ...runState,
+                  status: 'won',
+                  endMessage: `${st.triggerLabelTh} (ไปยังฉาก ${st.targetSceneId})`,
+                };
+                emit(dtMs);
+              }
+            }
+          }
+
+          for (const d of dynamicBodies) {
+            const p = d.body.translation();
+            const r = d.body.rotation();
+            d.mesh.position.set(p.x, p.y, p.z);
+            d.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+          }
+
+          // Animate spinning crystals
+          for (const c of collectibles) {
+            if (c.active) c.mesh.rotation.y += dtSec * 1.6;
+          }
+        }
+
+        renderer.render(threeScene, camera);
+
+        if (now - lastHudEmit >= 120) {
+          emit(dtMs);
+          lastHudEmit = now;
+        }
+      });
+
+      this.cleanupFn = () => {
+        disposed = true;
+        ro.disconnect();
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('mousemove', onMouseMove);
+        renderer.domElement.removeEventListener('click', onCanvasClick);
+        if (document.pointerLockElement === renderer.domElement) {
+          document.exitPointerLock?.();
+        }
+        renderer.setAnimationLoop(null);
+        threeScene.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+          if (m.material) {
+            const arr = Array.isArray(m.material) ? m.material : [m.material];
+            arr.forEach((mt) => {
+              const std = mt as THREE.MeshStandardMaterial;
+              std.map?.dispose();
+              std.normalMap?.dispose();
+              std.roughnessMap?.dispose();
+              std.metalnessMap?.dispose();
+              std.emissiveMap?.dispose();
+              mt.dispose();
+            });
+          }
+        });
+        modelCache.clear();
+        renderer.dispose();
+        world.free();
+        delete (window as unknown as { __POP_RUNTIME_3D__?: Telemetry3DRuntime }).__POP_RUNTIME_3D__;
+      };
+    } catch (err) {
+      callbacks.onError(err instanceof Error ? err.message : '3D Runtime failed');
+    }
+  }
+
+  destroy(): void {
+    this.mountGeneration += 1;
+    if (this.cleanupFn) {
+      this.cleanupFn();
+      this.cleanupFn = null;
+    }
+  }
+}
