@@ -416,26 +416,27 @@ function buildStandaloneHtml(projectName: string): string {
     * { box-sizing: border-box; }
     body { margin: 0; background: #0B0D17; color: #F8FAFC; font-family: 'Noto Sans Thai', 'Segoe UI', sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
     .topbar { height: 48px; background: #121629; border-bottom: 1px solid #2A335A; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; gap: 12px; }
-    .hud { display: flex; align-items: center; gap: 14px; font-size: 14px; font-weight: 600; }
+    .hud { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; flex-wrap: wrap; }
     .pill { background: #1A1F37; border: 1px solid #2A335A; border-radius: 999px; padding: 4px 10px; }
     .actions { display: flex; gap: 8px; }
     button { background: #1A1F37; border: 1px solid #2A335A; color: #F8FAFC; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-weight: 600; }
     button:hover { border-color: #A855F7; }
-    .stage { position: relative; flex: 1; display: grid; place-items: center; min-height: 0; }
+    .stage { position: relative; flex: 1; display: grid; place-items: center; min-height: 0; overflow: hidden; }
     #game-mount { width: 100%; height: 100%; }
-    #game-overlay { position: absolute; inset: 0; background: rgba(11,13,23,0.8); display: none; place-items: center; }
+    #game-overlay { position: absolute; inset: 0; background: rgba(11,13,23,0.8); display: none; place-items: center; z-index: 60; }
     #game-overlay.visible { display: grid; }
     .modal { background: #121629; border: 1px solid #A855F7; border-radius: 14px; padding: 28px; text-align: center; max-width: 380px; }
-    #touch-pad { position: absolute; bottom: 16px; left: 16px; right: 16px; display: none; justify-content: space-between; pointer-events: none; }
+    #touch-pad { position: absolute; bottom: 16px; left: 16px; right: 16px; display: none; justify-content: space-between; pointer-events: none; z-index: 25; }
     #touch-pad.visible { display: flex; }
     .touch-group { display: flex; gap: 8px; pointer-events: auto; }
-    .touch-btn { width: 48px; height: 48px; border-radius: 12px; font-size: 18px; opacity: 0.85; }
+    .touch-btn { min-width: 48px; height: 48px; border-radius: 12px; font-size: 15px; opacity: 0.9; }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="hud">
       <span>${safeTitle}</span>
+      <span class="pill" id="hud-scene">Scene</span>
       <span class="pill" id="hud-score">คะแนน: 0</span>
       <span class="pill" id="hud-hp">HP: 3/3</span>
       <span class="pill" id="hud-fps">FPS: 60</span>
@@ -463,12 +464,14 @@ function buildStandaloneHtml(projectName: string): string {
         <button class="touch-btn" id="tc-right">▶</button>
       </div>
       <div class="touch-group">
-        <button class="touch-btn" id="tc-jump" style="width:72px;">JUMP</button>
+        <button class="touch-btn" id="tc-interact">E คุย</button>
+        <button class="touch-btn" id="tc-attack" style="background:#991B1B;">⚔️</button>
+        <button class="touch-btn" id="tc-jump">JUMP</button>
       </div>
     </div>
   </main>
   <script src="./phaser.min.js"></script>
-  <script src="./runtime.js"></script>
+  <script src="./runtime2d.js"></script>
 </body>
 </html>
 `;
@@ -526,41 +529,37 @@ export class ExportService {
     fs.mkdirSync(stageAssetsDir, { recursive: true });
 
     try {
-      // 1. Copy Phaser offline runtime
+      // 1. Copy Phaser offline runtime + V1.3.1 parity runtime2d.js
       fs.copyFileSync(phaserMinPath, path.join(stageDir, 'phaser.min.js'));
-
-      // 2. Rewrite & copy all referenced textures into ./assets/<file>
-      const clonedProject: GameProject = structuredClone(project);
-      const clonedScene = clonedProject.scenes.find((s) => s.id === activeScene.id) ?? clonedProject.scenes[0];
-
-      for (const ent of clonedScene.entities) {
-        const sr = ent.components?.spriteRenderer;
-        if (!sr?.textureUrl) continue;
-
-        const fileName = path.basename(sr.textureUrl.split('?')[0]);
-        let srcPath: string | null = null;
-
-        if (sr.textureUrl.startsWith('/builtin-assets/')) {
-          const distBuiltin = path.join(this.studioDb.paths.rootDir, 'dist', 'builtin-assets', fileName);
-          const pubBuiltin = path.join(this.studioDb.paths.rootDir, 'public', 'builtin-assets', fileName);
-          srcPath = fs.existsSync(pubBuiltin) ? pubBuiltin : fs.existsSync(distBuiltin) ? distBuiltin : null;
-        } else if (sr.textureUrl.includes(`/projects/${safeProjectId}/assets/`)) {
-          srcPath = assertSafeChildPath(this.studioDb.paths.projectsDir, safeProjectId, 'assets', fileName);
-        }
-
-        if (srcPath && fs.existsSync(srcPath)) {
-          fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
-          sr.textureUrl = `./assets/${fileName}`;
-        }
+      const runtime2dBundle = path.join(this.studioDb.paths.rootDir, 'dist', 'standalone-2d', 'runtime2d.js');
+      const useParityBundle = fs.existsSync(runtime2dBundle);
+      if (useParityBundle) {
+        fs.copyFileSync(runtime2dBundle, path.join(stageDir, 'runtime2d.js'));
       }
 
-      // 3. Write game-data.json, runtime.js, index.html
+      // 2. Rewrite & copy ALL referenced textures, models & audio across ALL scenes into ./assets/<file>
+      const clonedProject: GameProject = structuredClone(project);
+      this.bundleDefaultAudioAssets(stageAssetsDir);
+      for (const sc of clonedProject.scenes) {
+        this.rewriteAndCopySceneAssets(sc, safeProjectId, stageAssetsDir);
+      }
+      this.rewriteAndCopyVisualLogicAudio(clonedProject, safeProjectId, stageAssetsDir);
+      const clonedScene = clonedProject.scenes.find((s) => s.id === activeScene.id) ?? clonedProject.scenes[0];
+
+      // 3. Write game-data.json (full project + backward-compatible scene alias), runtime, index.html
       writeFileAtomicSync(
         path.join(stageDir, 'game-data.json'),
-        JSON.stringify({ projectName: project.name, version: project.version, scene: clonedScene }, null, 2)
+        JSON.stringify({ projectName: project.name, version: project.version, project: clonedProject, scene: clonedScene }, null, 2)
       );
-      writeFileAtomicSync(path.join(stageDir, 'runtime.js'), buildStandaloneRuntimeJs());
-      writeFileAtomicSync(path.join(stageDir, 'index.html'), buildStandaloneHtml(project.name));
+      if (useParityBundle) {
+        writeFileAtomicSync(path.join(stageDir, 'index.html'), buildStandaloneHtml(project.name));
+      } else {
+        writeFileAtomicSync(path.join(stageDir, 'runtime.js'), buildStandaloneRuntimeJs());
+        writeFileAtomicSync(
+          path.join(stageDir, 'index.html'),
+          buildStandaloneHtml(project.name).replace('./runtime2d.js', './runtime.js')
+        );
+      }
       this.writeManifestAndLicenses(stageDir, project, exportId);
 
       // 4. Commit atomically to project exports folder
@@ -606,31 +605,16 @@ export class ExportService {
       fs.copyFileSync(runtime3dBundle, path.join(stageDir, 'runtime3d.js'));
 
       const clonedProject: GameProject = structuredClone(project);
-      const clonedScene = clonedProject.scenes.find((s) => s.id === activeScene.id) ?? clonedProject.scenes[0];
-
-      for (const ent of clonedScene.entities) {
-        const mr = ent.components?.meshRenderer;
-        if (!mr?.modelUrl) continue;
-        const fileName = path.basename(mr.modelUrl.split('?')[0]);
-        let srcPath: string | null = null;
-
-        if (mr.modelUrl.startsWith('/builtin-models/')) {
-          const pubModel = path.join(this.studioDb.paths.rootDir, 'public', 'builtin-models', fileName);
-          const distModel = path.join(this.studioDb.paths.rootDir, 'dist', 'builtin-models', fileName);
-          srcPath = fs.existsSync(pubModel) ? pubModel : fs.existsSync(distModel) ? distModel : null;
-        } else if (mr.modelUrl.includes(`/projects/${safeProjectId}/assets/`)) {
-          srcPath = assertSafeChildPath(this.studioDb.paths.projectsDir, safeProjectId, 'assets', fileName);
-        }
-
-        if (srcPath && fs.existsSync(srcPath)) {
-          fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
-          mr.modelUrl = `./assets/${fileName}`;
-        }
+      this.bundleDefaultAudioAssets(stageAssetsDir);
+      for (const sc of clonedProject.scenes) {
+        this.rewriteAndCopySceneAssets(sc, safeProjectId, stageAssetsDir);
       }
+      this.rewriteAndCopyVisualLogicAudio(clonedProject, safeProjectId, stageAssetsDir);
+      const clonedScene = clonedProject.scenes.find((s) => s.id === activeScene.id) ?? clonedProject.scenes[0];
 
       writeFileAtomicSync(
         path.join(stageDir, 'game-data.json'),
-        JSON.stringify({ projectName: project.name, version: project.version, scene: clonedScene }, null, 2)
+        JSON.stringify({ projectName: project.name, version: project.version, project: clonedProject, scene: clonedScene }, null, 2)
       );
 
       const safeTitle = escapeHtml(project.name);
@@ -708,6 +692,111 @@ export class ExportService {
       };
     } finally {
       fs.rmSync(stageDir, { recursive: true, force: true });
+    }
+  }
+
+  private resolveAssetSourcePath(url: string, safeProjectId: string): { srcPath: string | null; fileName: string } {
+    const fileName = path.basename(url.split('?')[0]);
+    if (!fileName || fileName === '.' || fileName === '..') return { srcPath: null, fileName: '' };
+    if (url.startsWith('/builtin-assets/')) {
+      const pub = path.join(this.studioDb.paths.rootDir, 'public', 'builtin-assets', fileName);
+      const dist = path.join(this.studioDb.paths.rootDir, 'dist', 'builtin-assets', fileName);
+      return { srcPath: fs.existsSync(pub) ? pub : fs.existsSync(dist) ? dist : null, fileName };
+    }
+    if (url.startsWith('/builtin-models/')) {
+      const pub = path.join(this.studioDb.paths.rootDir, 'public', 'builtin-models', fileName);
+      const dist = path.join(this.studioDb.paths.rootDir, 'dist', 'builtin-models', fileName);
+      return { srcPath: fs.existsSync(pub) ? pub : fs.existsSync(dist) ? dist : null, fileName };
+    }
+    if (url.startsWith('/builtin-audio/')) {
+      const pub = path.join(this.studioDb.paths.rootDir, 'public', 'builtin-audio', fileName);
+      const dist = path.join(this.studioDb.paths.rootDir, 'dist', 'builtin-audio', fileName);
+      return { srcPath: fs.existsSync(pub) ? pub : fs.existsSync(dist) ? dist : null, fileName };
+    }
+    if (url.includes(`/projects/${safeProjectId}/assets/`)) {
+      const full = assertSafeChildPath(this.studioDb.paths.projectsDir, safeProjectId, 'assets', fileName);
+      return { srcPath: fs.existsSync(full) ? full : null, fileName };
+    }
+    return { srcPath: null, fileName };
+  }
+
+  private bundleDefaultAudioAssets(stageAssetsDir: string): void {
+    const defaults = [
+      'sfx_coin.wav',
+      'sfx_hit.wav',
+      'sfx_win.wav',
+      'sfx_jump.wav',
+      'sfx_portal.wav',
+      'sfx_click.wav',
+    ];
+    for (const fileName of defaults) {
+      const pub = path.join(this.studioDb.paths.rootDir, 'public', 'builtin-audio', fileName);
+      const dist = path.join(this.studioDb.paths.rootDir, 'dist', 'builtin-audio', fileName);
+      const src = fs.existsSync(pub) ? pub : fs.existsSync(dist) ? dist : null;
+      if (src) fs.copyFileSync(src, path.join(stageAssetsDir, fileName));
+    }
+    const coinDropPub = path.join(this.studioDb.paths.rootDir, 'public', 'builtin-assets', 'fantasy_coin_sheet.png');
+    if (fs.existsSync(coinDropPub)) {
+      fs.copyFileSync(coinDropPub, path.join(stageAssetsDir, 'fantasy_coin_sheet.png'));
+    }
+  }
+
+  private rewriteAndCopyVisualLogicAudio(
+    project: GameProject,
+    safeProjectId: string,
+    stageAssetsDir: string
+  ): void {
+    for (const rule of project.visualLogic.rules) {
+      for (const act of rule.actions) {
+        if ((act.type === 'play_sfx' || act.type === 'play_bgm') && typeof act.value === 'string') {
+          const { srcPath, fileName } = this.resolveAssetSourcePath(act.value, safeProjectId);
+          if (srcPath && fileName) {
+            fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
+            act.value = `./assets/${fileName}`;
+          }
+        }
+      }
+    }
+  }
+
+  private rewriteAndCopySceneAssets(
+    scene: GameProject['scenes'][number],
+    safeProjectId: string,
+    stageAssetsDir: string
+  ): void {
+    if (scene.audio?.bgmUrl) {
+      const { srcPath, fileName } = this.resolveAssetSourcePath(scene.audio.bgmUrl, safeProjectId);
+      if (srcPath && fileName) {
+        fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
+        scene.audio.bgmUrl = `./assets/${fileName}`;
+      }
+    }
+    if (scene.audio?.sfxMap) {
+      for (const [k, url] of Object.entries(scene.audio.sfxMap)) {
+        const { srcPath, fileName } = this.resolveAssetSourcePath(url, safeProjectId);
+        if (srcPath && fileName) {
+          fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
+          scene.audio.sfxMap[k] = `./assets/${fileName}`;
+        }
+      }
+    }
+    for (const ent of scene.entities) {
+      const sr = ent.components?.spriteRenderer;
+      if (sr?.textureUrl) {
+        const { srcPath, fileName } = this.resolveAssetSourcePath(sr.textureUrl, safeProjectId);
+        if (srcPath && fileName) {
+          fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
+          sr.textureUrl = `./assets/${fileName}`;
+        }
+      }
+      const mr = ent.components?.meshRenderer;
+      if (mr?.modelUrl) {
+        const { srcPath, fileName } = this.resolveAssetSourcePath(mr.modelUrl, safeProjectId);
+        if (srcPath && fileName) {
+          fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
+          mr.modelUrl = `./assets/${fileName}`;
+        }
+      }
     }
   }
 

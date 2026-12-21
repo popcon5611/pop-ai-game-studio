@@ -18,13 +18,16 @@ import { ImageToWorldService } from '../services/imageToWorldService.js';
 import { McpProtocolHandler, type JsonRpcRequest } from './mcpProtocol.js';
 
 async function resolveLoopbackOrEphemeralUrl(rootDir: string): Promise<{ baseUrl: string; cleanup?: () => Promise<void> }> {
+  const explicitUrl = process.env.POP_STUDIO_API_URL?.trim().replace(/\/+$/, '');
   const defaultPort = Number(process.env.POP_STUDIO_PORT || 4577);
-  const candidate = `http://127.0.0.1:${defaultPort}`;
-  try {
-    const res = await fetch(`${candidate}/api/v1/system/health`, { signal: AbortSignal.timeout(1200) });
-    if (res.ok) return { baseUrl: candidate };
-  } catch {
-    // Studio HTTP server not running; spawn temporary loopback instance for visual inspection/playtest
+  const candidates = [explicitUrl, `http://127.0.0.1:${defaultPort}`].filter((u): u is string => Boolean(u));
+  for (const candidate of candidates) {
+    try {
+      const res = await fetch(`${candidate}/api/v1/system/health`, { signal: AbortSignal.timeout(1200) });
+      if (res.ok) return { baseUrl: candidate };
+    } catch {
+      // try next candidate or spawn ephemeral loopback instance
+    }
   }
   const { startStudioServer } = await import('../index.js');
   const handle = await startStudioServer({ port: 0, rootDir, writePidFile: false });

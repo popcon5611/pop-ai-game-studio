@@ -1,0 +1,296 @@
+[
+  {
+    "path": "public/builtin-assets/crystal_flag_goal.png",
+    "sha256": "d4bd724cc720034ea378647b9641c73fe2c039790dcc4b6b320372d4b61c80cf",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_gem_sheet.png",
+    "sha256": "cede9f3fe42d3238b3385e12aa3ce4974489c6183947999373a3d1895610cb6a",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_ground_tile.png",
+    "sha256": "be7b0d02376b269fd1cbe5bda309a89211b06d22d8ff1a9c4d3b2eec0446353d",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_heart.png",
+    "sha256": "545eb49f6498482e9c40950ff2eb409ee8ae69a9bd4ba9910245650efb2203de",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_hero_sheet.png",
+    "sha256": "45f466c5787206548a1d970052520be25239fa8aa3ac49890c0b58732e8b6c4f",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_platform.png",
+    "sha256": "710d6e8b243f5e1f69e381707bd7133885b6ef6bf4586018176bb88a2ae63ce4",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_sky_bg.png",
+    "sha256": "986f158b52e4f7be829fb63c1ea3d318e4acb256f300e41c12f9170246f3c23d",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_slime_enemy.png",
+    "sha256": "9baa036d391b9a6cdc6f66ac19ba1a10cedfa10afa388a8b89c8f1c255914855",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_spawn_pad.png",
+    "sha256": "81728a42add00e0ab134bf490c7313d63bd9ce33dd55d43d4e7b262eda5acfce",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/crystal_spike.png",
+    "sha256": "d70ff37c4e22f44106a3860cac9e739617e82f7eae8f2d729e72886e58bcade0",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_coin_sheet.png",
+    "sha256": "2fd45dab87aafc3290453e2f741250d9b3f226e9a87a3c4adddcb3bdb7ad5892",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_grass_bg.png",
+    "sha256": "6aff0fd5a0b52db2f07a190a4f0dfed20a96a41e893379bcd52a23f683415f1e",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_hero_sheet.png",
+    "sha256": "734569a053a5cfba0b1a573bce421842a8842ac9f24842ef32eeb59e15dbf4bc",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_house.png",
+    "sha256": "c0abeaed92dae6241f7303dfb0b8e560f9fa35b7aa891377fd8fc1e47af25482",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_npc_elder.png",
+    "sha256": "00dd3c97a36b25d1529ad1c27df4cc51a13c3662e64dcc76721d4b380e137412",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_path_tile.png",
+    "sha256": "e30be62b6e75ea668f041c6414d42807f56be91c81186958cd47e035ec3084b7",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_portal.png",
+    "sha256": "e70a3028e71cd3c51efeef6c9b5ba2d762726c81986eea67e9e2e4989acdb931",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_rock.png",
+    "sha256": "5be8cfa2c46d76f6e82e36903c3c8a1e9892cea570d98019bf15edb95ea72167",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-assets/fantasy_tree.png",
+    "sha256": "b06bb24ecf8137a349558bcddb261209496e3a31b4e7bec6b51cc8e087042588",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/arch_bridge_3d.glb",
+    "sha256": "e6a0895cc229181ea4c6e7e80d315c74e973fa71980539438ab1046dfc0e342a",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/crystal_cluster_cyan.glb",
+    "sha256": "3b54e4ad35525a172d721c752be075355d25b86f9ff37b2ade4dfe733f7694a2",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/crystal_cluster_gold.glb",
+    "sha256": "92e9747e6705a4e77c4fbd77ec0a8bd8fa9ecc393f16582558762e8e3dc823e4",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/crystal_cluster_purple.glb",
+    "sha256": "8973b82c5cce1ef0a4ddd98b9b0f905df960f68436df6598e709363d96ccfe0e",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/fantasy_cottage.glb",
+    "sha256": "4b570b813be2962b955b6e7e0b5be0a6fdfcb644b1fbf99afe8b5311a22edd21",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/hero_adventurer_3d.glb",
+    "sha256": "f3cb2743c28872282c07cfd9b4c23196798922f74792adb93678d4ff576f8b0a",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/market_shop_stall.glb",
+    "sha256": "8cda7aaaa8dd645f052b629ee10d0e55ae3899d094b71d57e91e80efb7d11f11",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/mine_cart_3d.glb",
+    "sha256": "26468e6d4aa40ee5b90bd067feb8807d7d59831cea85f83fdcdcd069f69b2960",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/mine_rail_track.glb",
+    "sha256": "f0b229ab5ad3fe43fb2194d3a509b078cb4e7e559bbfd8d5659d1d8e1586ffb4",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/mine_support_arch.glb",
+    "sha256": "80a280c84d5ae0c48852531ca6a147ae3213dd3159ac703fc080228fcfb62e67",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/mossy_boulder_3d.glb",
+    "sha256": "54930e850b69f52ccd54a6f9ee231034441d8026b7066f395c6909c256125fa6",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/mountain_peak_3d.glb",
+    "sha256": "524b4a79a9bd51940746808eba16ab3ff6d003f1c1ab45304528237898ef6468",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/npc_villager_3d.glb",
+    "sha256": "22ccf6faaead8be1b33cb4613736ab22e879dccd4fcc25bd5a3d2b2e4776a2d4",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/oak_tree_3d.glb",
+    "sha256": "d1ea4256c2ceb2a073359f8b2634dd24e8d6256a111aaa0ce52b18259645491f",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/pine_tree_3d.glb",
+    "sha256": "58685e7f3d4d3503a9b2a76c4ae89205fd19e9887e769754d120a1dba33da203",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/stone_well_3d.glb",
+    "sha256": "28f1c4d7d4300e97716cacdf36527bf7860ca09d9a46f956de2e53e03c4f0fb9",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/street_lantern_3d.glb",
+    "sha256": "d4834dbaec986ee65eeb2f6b8c4690ed5ba2c9fe55dc4ff5934450accf05b840",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/treasure_chest_3d.glb",
+    "sha256": "b3929054ed7282b156ae589f0fb4bcb8eff6286d39e634554868a77fb16740b1",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/victory_portal_arch.glb",
+    "sha256": "e4d24e1080bd65930171206b8749a949ddd8c9fb950db7547ea9afba605848de",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/village_signpost_3d.glb",
+    "sha256": "c58a8c274999bbda817efd9f3dcabd905810392b7b18478eee61dc08193adcb3",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/wooden_barrel_3d.glb",
+    "sha256": "6d7aa4f18d49c7325e0c102cc92fba3d1a27f4312012f1a14d0437c8b7905dd7",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-models/wooden_fence_3d.glb",
+    "sha256": "52e708bb9a0ddee09af4eb8d68c1330a5cda0ee63fb3210c1c862b524d5f2331",
+    "license": "CC0-1.0",
+    "provenance": "V1.2 reviewed original asset"
+  },
+  {
+    "path": "public/builtin-audio/bgm_dungeon_loop.wav",
+    "sha256": "736e5897b0698f96aeb5e88ca3df2fe3b20076fb2043e5cd191b411d09ec75ff",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  },
+  {
+    "path": "public/builtin-audio/bgm_village_loop.wav",
+    "sha256": "2f27b1b0ec048b599518fb625d56c4a08174343eeea500e4d0fc3d9b1e836613",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  },
+  {
+    "path": "public/builtin-audio/sfx_click.wav",
+    "sha256": "8ff813a365cdf44922547bb96c9f5838be72a3df7daf6a76eaabe966fc409b17",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  },
+  {
+    "path": "public/builtin-audio/sfx_coin.wav",
+    "sha256": "117cb11cabcd614b9fe656af733b5dac801887afe96bc94d92a2edec4498eaf1",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  },
+  {
+    "path": "public/builtin-audio/sfx_hit.wav",
+    "sha256": "0730ecf50ddc4fa07c6633f86da1863df938440a16e1b6b0f922bd757c4ad50f",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  },
+  {
+    "path": "public/builtin-audio/sfx_jump.wav",
+    "sha256": "e589847c0e3c7a38460d15de75c614689745153baf6d22385d96103850be78bb",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  },
+  {
+    "path": "public/builtin-audio/sfx_portal.wav",
+    "sha256": "6cd4da30618fd78146ea32a65a40ff355a293c8cdb85bc18fd38023912d9a41b",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  },
+  {
+    "path": "public/builtin-audio/sfx_win.wav",
+    "sha256": "1d01a1c6fc87cbf1a4a6bac24018038a634c0d54123938d3f2bd3465e16b9f48",
+    "license": "CC0-1.0",
+    "provenance": "owner-approved synthesized WAV, generation script"
+  }
+]

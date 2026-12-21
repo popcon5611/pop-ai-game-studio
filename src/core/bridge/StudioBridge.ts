@@ -429,6 +429,82 @@ export const StudioBridge = {
     });
   },
 
+  async streamAiChat(
+    payload: {
+      projectId: string;
+      providerId: string;
+      model?: string;
+      message: string;
+      includeProjectContext?: boolean;
+      selectedEntityId?: string | null;
+      imageBase64?: string | null;
+    },
+    onDelta: (chunk: string) => void
+  ): Promise<{
+    userMessage: AiChatMessage;
+    assistantMessage: AiChatMessage;
+    proposalPreview: { ok: boolean; diffLinesTh: string[]; errorTh?: string; proposal?: unknown } | null;
+    proposedToolCall: { toolName: string; args: Record<string, unknown>; reasonTh: string } | null;
+  }> {
+    const res = await fetch('/api/v1/ai/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Studio-Client': 'pop-ai-game-studio',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Streaming failed: HTTP ${res.status}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalPayload: {
+      userMessage: AiChatMessage;
+      assistantMessage: AiChatMessage;
+      proposalPreview: { ok: boolean; diffLinesTh: string[]; errorTh?: string; proposal?: unknown } | null;
+      proposedToolCall: { toolName: string; args: Record<string, unknown>; reasonTh: string } | null;
+    } | null = null;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() ?? '';
+      for (const blk of blocks) {
+        const eventMatch = blk.match(/^event:\s*(\w+)/m);
+        const dataMatch = blk.match(/^data:\s*(.+)$/m);
+        if (!eventMatch || !dataMatch) continue;
+        const ev = eventMatch[1];
+        const parsed = JSON.parse(dataMatch[1]) as Record<string, unknown>;
+        if (ev === 'delta' && typeof parsed.delta === 'string') {
+          onDelta(parsed.delta);
+        } else if (ev === 'done') {
+          finalPayload = parsed as typeof finalPayload;
+        } else if (ev === 'error') {
+          throw new Error(typeof parsed.error === 'string' ? parsed.error : 'AI streaming error');
+        }
+      }
+    }
+    if (!finalPayload) {
+      throw new Error('ไม่ได้รับผลลัพธ์สุดท้ายจาก AI stream');
+    }
+    return finalPayload;
+  },
+
+  async executeApprovedAiTool(
+    projectId: string,
+    toolName: string,
+    args: Record<string, unknown>
+  ): Promise<{ ok: boolean; toolName: string; data?: unknown; error?: string }> {
+    return requestJson('/api/v1/ai/chat/execute-tool', {
+      method: 'POST',
+      body: JSON.stringify({ projectId, toolName, args }),
+    });
+  },
+
   // ---- V1.1 MCP Gateway, Agents, Locks & Tasks ----
   async getGatewayMcpStatus(): Promise<{
     studioVersion: string;

@@ -35,6 +35,13 @@ export function Three3DPlayViewport({ scene, locale, onStop }: Three3DPlayViewpo
       maxHp: 3,
       collectedRequired: 0,
       totalRequired: 0,
+      defeatedEnemies: 0,
+      bossHp: null,
+      bossMaxHp: null,
+      bossTitle: '',
+      nearbyNpc: null,
+      activeSceneId: scene.id,
+      activeSceneName: scene.name,
       cameraMode: 'third_person',
       promptText: '',
       endMessage: '',
@@ -76,7 +83,7 @@ export function Three3DPlayViewport({ scene, locale, onStop }: Three3DPlayViewpo
     });
   };
 
-  const bindTouch = (key: 'forward' | 'backward' | 'left' | 'right' | 'jump' | 'interact') => ({
+  const bindTouch = (key: 'forward' | 'backward' | 'left' | 'right' | 'jump' | 'interact' | 'attack') => ({
     onPointerDown: () => ctrlRef.current?.setVirtualInput(key, true),
     onPointerUp: () => ctrlRef.current?.setVirtualInput(key, false),
     onPointerLeave: () => ctrlRef.current?.setVirtualInput(key, false),

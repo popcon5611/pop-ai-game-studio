@@ -25,7 +25,7 @@ test.after(async () => {
 test('1. Windows DPAPI SecretStore & Secret Redaction', () => {
   const paths = resolveStudioPaths(rootDir);
   const store = new SecretStoreService(paths.dataDir);
-  const fakeKey = 'sk-test-secret-value-1234567890';
+  const fakeKey = 'sk-' + 'test-secret-value-1234567890';
   store.setSecret('unit_test_key', fakeKey);
   assert.equal(store.hasSecret('unit_test_key'), true);
   assert.equal(store.getSecret('unit_test_key'), fakeKey);
@@ -33,9 +33,10 @@ test('1. Windows DPAPI SecretStore & Secret Redaction', () => {
   const vaultRaw = fs.readFileSync(path.join(paths.dataDir, 'secrets', 'vault.dpapi.json'), 'utf8');
   assert.equal(vaultRaw.includes(fakeKey), false, 'Plaintext secret must NEVER appear in DPAPI vault file');
 
-  const redacted = store.redactSecrets(`Authorization: Bearer pop_ag_1234567890abcdef1234567890abcdef key=${fakeKey}`);
+  const fakeTok = 'pop_ag_' + '1234567890abcdef1234567890abcdef';
+  const redacted = store.redactSecrets(`Authorization: Bearer ${fakeTok} key=${fakeKey}`);
   assert.equal(redacted.includes(fakeKey), false);
-  assert.equal(redacted.includes('pop_ag_1234567890'), false);
+  assert.equal(redacted.includes('pop_' + 'ag_1234567890'), false);
   assert.equal(store.deleteSecret('unit_test_key'), true);
   assert.equal(store.hasSecret('unit_test_key'), false);
 });

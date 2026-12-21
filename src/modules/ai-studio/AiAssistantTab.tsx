@@ -33,6 +33,12 @@ export function AiAssistantTab({ providers, onAppliedSnapshot }: Props) {
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [inputMsg, setInputMsg] = useState('');
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
+  const [streamingText, setStreamingText] = useState('');
+  const [pendingToolCall, setPendingToolCall] = useState<{
+    toolName: string;
+    args: Record<string, unknown>;
+    reasonTh: string;
+  } | null>(null);
   const [sending, setSending] = useState(false);
 
   const activeProvider = providers.find((p) => p.id === selectedProviderId) ?? providers[0];
@@ -51,20 +57,28 @@ export function AiAssistantTab({ providers, onAppliedSnapshot }: Props) {
   async function handleSend() {
     if (!activeProject || !activeProvider || !inputMsg.trim() || sending) return;
     setSending(true);
+    setStreamingText('');
+    setPendingToolCall(null);
     try {
-      const res = await StudioBridge.sendAiChat({
-        projectId: activeProject.id,
-        providerId: activeProvider.id,
-        model: modelOverride.trim() || activeProvider.model,
-        message: inputMsg.trim(),
-        includeProjectContext: includeContext,
-        imageBase64,
-      });
+      const res = await StudioBridge.streamAiChat(
+        {
+          projectId: activeProject.id,
+          providerId: activeProvider.id,
+          model: modelOverride.trim() || activeProvider.model,
+          message: inputMsg.trim(),
+          includeProjectContext: includeContext,
+          imageBase64,
+        },
+        (delta) => setStreamingText((prev) => prev + delta)
+      );
       setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+      setPendingToolCall(res.proposedToolCall ?? null);
       setInputMsg('');
       setImageBase64(null);
+      setStreamingText('');
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'ส่งข้อความไม่สำเร็จ');
+      setStreamingText('');
     } finally {
       setSending(false);
     }
@@ -219,6 +233,51 @@ export function AiAssistantTab({ providers, onAppliedSnapshot }: Props) {
           })
         )}
       </div>
+
+      {/* Live Streaming Bubble */}
+      {streamingText && (
+        <div className="card" style={{ borderColor: '#7C3AED', fontSize: 13, whiteSpace: 'pre-wrap' }}>
+          <div style={{ fontSize: 11, color: '#C084FC', marginBottom: 4 }}>กำลังสตรีมคำตอบจาก AI...</div>
+          {streamingText}
+        </div>
+      )}
+
+      {/* Safe Tool Call Explicit Approval Card */}
+      {pendingToolCall && (
+        <div className="card" data-testid="ai-tool-approval-card" style={{ borderColor: '#38BDF8', background: 'rgba(56,189,248,0.08)' }}>
+          <div style={{ fontWeight: 600, fontSize: 13, color: '#38BDF8' }}>
+            AI เสนอเรียกใช้เครื่องมือ: <code>{pendingToolCall.toolName}</code>
+          </div>
+          <div style={{ fontSize: 12, color: '#CBD5E1', margin: '4px 0' }}>{pendingToolCall.reasonTh}</div>
+          <pre style={{ background: '#090C18', padding: 8, borderRadius: 6, fontSize: 11, margin: '6px 0' }}>
+            {JSON.stringify(pendingToolCall.args, null, 2)}
+          </pre>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              data-testid="btn-approve-ai-tool"
+              onClick={() => {
+                void StudioBridge.executeApprovedAiTool(activeProject.id, pendingToolCall.toolName, pendingToolCall.args).then(async (res) => {
+                  if (res.ok) {
+                    const refreshed = await StudioBridge.openProject(activeProject.id);
+                    updateActiveProject(() => refreshed);
+                    showToast('success', `รันเครื่องมือ ${pendingToolCall.toolName} สำเร็จ!`);
+                  } else {
+                    showToast('error', res.error || 'รันเครื่องมือไม่สำเร็จ');
+                  }
+                  setPendingToolCall(null);
+                });
+              }}
+            >
+              อนุมัติและรันเครื่องมือนี้ (Approve Tool)
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setPendingToolCall(null)}>
+              ยกเลิก
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Input Bar */}
       <div className="card" style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>

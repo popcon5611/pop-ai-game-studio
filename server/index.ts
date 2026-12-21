@@ -30,9 +30,15 @@ const MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
   '.wasm': 'application/wasm',
 };
 
@@ -385,12 +391,12 @@ export async function startStudioServer(options?: {
       : {};
     fs.writeFileSync(
       runtimeFile,
-      JSON.stringify({ ...existing, serverPid: process.pid, port, startedAt: new Date().toISOString() }, null, 2),
+      JSON.stringify({ ...existing, serverPid: process.pid, port: actualPort, startedAt: new Date().toISOString() }, null, 2),
       'utf8'
     );
   }
 
-  return { port, host, close: shutdown };
+  return { port: actualPort, host, close: shutdown };
 }
 
 // Run directly when executed as main entry point

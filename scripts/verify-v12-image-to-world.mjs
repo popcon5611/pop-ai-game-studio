@@ -10,6 +10,7 @@ const e2eDataDir = path.join(rootDir, 'test-results', 'e2e-v12-i2w-data');
 const testImgDir = path.join(rootDir, 'data', 'test-images', 'image-to-world');
 const shotDir = path.join(rootDir, 'data', 'screenshots', 'v12-i2w');
 const artifactDir = path.join(rootDir, 'test-results', 'artifacts');
+fs.mkdirSync(artifactDir, { recursive: true });
 
 fs.rmSync(e2eDataDir, { recursive: true, force: true });
 fs.mkdirSync(e2eDataDir, { recursive: true });

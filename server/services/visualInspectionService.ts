@@ -64,6 +64,7 @@ export class VisualInspectionService {
 
   async captureRealScreenshot(input: {
     projectId?: string;
+    sceneId?: string;
     view?: 'editor' | 'game' | 'app';
     width?: number;
     height?: number;
@@ -74,19 +75,28 @@ export class VisualInspectionService {
     const width = Math.min(Math.max(input.width ?? 1280, 360), 1920);
     const height = Math.min(Math.max(input.height ?? 720, 360), 1080);
 
-    let projectName: string | null = null;
     let safeProjectId: string | null = null;
     if (input.projectId) {
       safeProjectId = assertSafeId(input.projectId, 'proj_');
       const proj = this.projectService.openProject(safeProjectId);
-      projectName = proj.name;
+      if (input.sceneId && proj.scenes.some((s) => s.id === input.sceneId) && proj.activeSceneId !== input.sceneId) {
+        this.projectService.saveProject(safeProjectId, { ...proj, activeSceneId: input.sceneId });
+      }
     }
 
     const { baseUrl, cleanup } = await this.resolveLoopbackUrl();
     const browser = await chromium.launch({
       executablePath: findBrowserExecutable(),
       headless: true,
-      args: ['--no-sandbox', '--headless=new', '--enable-webgl', '--ignore-gpu-blocklist'],
+      args: [
+        '--no-sandbox',
+        '--disable-gpu-sandbox',
+        '--use-gl=angle',
+        '--use-angle=swiftshader-webgl',
+        '--enable-webgl',
+        '--enable-unsafe-swiftshader',
+        '--ignore-gpu-blocklist',
+      ],
     });
 
     const consoleErrors: string[] = [];
@@ -94,24 +104,37 @@ export class VisualInspectionService {
       const ctx = await browser.newContext({ viewport: { width, height } });
       const page = await ctx.newPage();
       page.on('console', (msg) => {
-        if (msg.type() === 'error') consoleErrors.push(msg.text());
+        if (msg.type() === 'error') {
+          const text = msg.text();
+          if (!text.toLowerCase().includes('favicon')) consoleErrors.push(text);
+        }
       });
 
       await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 30000 });
-      await page.waitForTimeout(450);
+      await page.waitForTimeout(500);
 
-      if (projectName && view !== 'app') {
-        const card = page.getByText(projectName).first();
-        if (await card.isVisible().catch(() => false)) {
-          await card.click();
-          await page.waitForTimeout(650);
+      if (safeProjectId && view !== 'app') {
+        const navProjects = page.locator('[data-testid="nav-projects"]');
+        if (await navProjects.isVisible().catch(() => false)) {
+          await navProjects.click();
+          await page.waitForTimeout(350);
         }
+        const openBtn = page.locator(`[data-testid="btn-open-project-${safeProjectId}"]`);
+        await openBtn.waitFor({ state: 'visible', timeout: 10000 });
+        await openBtn.click();
+        await page.waitForTimeout(500);
+
+        const navEditor = page.locator('[data-testid="nav-game-editor"]');
+        if (await navEditor.isVisible().catch(() => false)) {
+          await navEditor.click();
+          await page.waitForTimeout(700);
+        }
+
         if (view === 'game') {
           const playBtn = page.getByTestId('btn-editor-play');
-          if (await playBtn.isVisible().catch(() => false)) {
-            await playBtn.click();
-            await page.waitForTimeout(900);
-          }
+          await playBtn.waitFor({ state: 'visible', timeout: 10000 });
+          await playBtn.click();
+          await page.waitForTimeout(1000);
         }
       }
 
@@ -149,13 +172,18 @@ export class VisualInspectionService {
 
   async runAutomatedPlaytest(input: {
     projectId: string;
+    sceneId?: string;
     durationMs?: number;
     keys?: string[];
     captureScreenshot?: boolean;
   }): Promise<AutomatedPlaytestResult> {
     const safeProjectId = assertSafeId(input.projectId, 'proj_');
     const beforeProj = this.projectService.openProject(safeProjectId);
-    const beforeJson = JSON.stringify(beforeProj);
+    if (input.sceneId && beforeProj.scenes.some((s) => s.id === input.sceneId) && beforeProj.activeSceneId !== input.sceneId) {
+      this.projectService.saveProject(safeProjectId, { ...beforeProj, activeSceneId: input.sceneId });
+    }
+    const checkBaseProj = this.projectService.openProject(safeProjectId);
+    const beforeJson = JSON.stringify(checkBaseProj);
     const durationMs = Math.min(Math.max(input.durationMs ?? 1800, 500), 15000);
     const keys = Array.isArray(input.keys) && input.keys.length > 0 ? input.keys.slice(0, 12) : ['ArrowRight', 'Space', 'KeyD'];
 
@@ -163,7 +191,15 @@ export class VisualInspectionService {
     const browser = await chromium.launch({
       executablePath: findBrowserExecutable(),
       headless: true,
-      args: ['--no-sandbox', '--headless=new', '--enable-webgl', '--ignore-gpu-blocklist'],
+      args: [
+        '--no-sandbox',
+        '--disable-gpu-sandbox',
+        '--use-gl=angle',
+        '--use-angle=swiftshader-webgl',
+        '--enable-webgl',
+        '--enable-unsafe-swiftshader',
+        '--ignore-gpu-blocklist',
+      ],
     });
 
     const consoleErrors: string[] = [];
@@ -178,20 +214,37 @@ export class VisualInspectionService {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
       const page = await ctx.newPage();
       page.on('console', (msg) => {
-        if (msg.type() === 'error') consoleErrors.push(msg.text());
+        if (msg.type() === 'error') {
+          const text = msg.text();
+          if (!text.toLowerCase().includes('favicon')) consoleErrors.push(text);
+        }
       });
       page.on('pageerror', (err) => pageErrors.push(err.message));
 
       await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 30000 });
-      await page.waitForTimeout(450);
+      await page.waitForTimeout(500);
 
-      await page.getByText(beforeProj.name).first().click();
-      await page.waitForTimeout(600);
+      const navProjects = page.locator('[data-testid="nav-projects"]');
+      if (await navProjects.isVisible().catch(() => false)) {
+        await navProjects.click();
+        await page.waitForTimeout(350);
+      }
+      const openBtn = page.locator(`[data-testid="btn-open-project-${safeProjectId}"]`);
+      await openBtn.waitFor({ state: 'visible', timeout: 10000 });
+      await openBtn.click();
+      await page.waitForTimeout(500);
+
+      const navEditor = page.locator('[data-testid="nav-game-editor"]');
+      if (await navEditor.isVisible().catch(() => false)) {
+        await navEditor.click();
+        await page.waitForTimeout(650);
+      }
 
       const playBtn = page.getByTestId('btn-editor-play');
       await playBtn.waitFor({ state: 'visible', timeout: 10000 });
       await playBtn.click();
       playStarted = true;
+      await page.waitForTimeout(450);
 
       const stepDelay = Math.max(120, Math.floor(durationMs / keys.length));
       for (const k of keys) {
@@ -201,8 +254,16 @@ export class VisualInspectionService {
       }
       await page.waitForTimeout(350);
 
-      fpsText = await page.locator('[data-testid="runtime-fps"], .status-fps').first().textContent().catch(() => null);
-      hudText = await page.locator('[data-testid="runtime-hud"], .runtime-hud').first().textContent().catch(() => null);
+      fpsText = await page
+        .locator('[data-testid="runtime-fps"], [data-testid="runtime3d-fps"], .status-fps')
+        .first()
+        .textContent()
+        .catch(() => null);
+      hudText = await page
+        .locator('[data-testid="runtime-hud"], [data-testid="runtime-score"], [data-testid="runtime3d-score"], .runtime-hud')
+        .first()
+        .textContent()
+        .catch(() => null);
 
       if (input.captureScreenshot !== false) {
         const fileName = `playtest_${safeProjectId}_${Date.now()}.png`;

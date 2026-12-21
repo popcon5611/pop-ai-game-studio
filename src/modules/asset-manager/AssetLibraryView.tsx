@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Box, ImagePlus, Plus, Search, Trash2 } from 'lucide-react';
+import { Box, ImagePlus, Play, Plus, Search, Square, Trash2, Volume2 } from 'lucide-react';
 import { BUILTIN_2D_ASSETS } from '../../shared/assets/builtinAssets.js';
 import { BUILTIN_3D_MODELS } from '../../shared/assets/builtinModels3d.js';
+import { BUILTIN_AUDIO_ASSETS } from '../../shared/assets/builtinAudio.js';
 import { AssetReference, makeStableId } from '../../shared/schema/projectSchema.js';
 import { StudioBridge } from '../../core/bridge/StudioBridge.js';
 import { useStudio } from '../../core/state/StudioContext.js';
@@ -11,7 +12,9 @@ export function AssetLibraryView() {
   const isTh = settings.locale === 'th';
 
   const [query, setQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'image' | 'animation' | 'model'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'image' | 'animation' | 'model' | 'audio'>('all');
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const [assetName, setAssetName] = useState('');
@@ -34,8 +37,22 @@ export function AssetLibraryView() {
 
   const allAssets = useMemo(() => {
     const projectAssets = activeProject?.assets ?? [];
-    return [...projectAssets, ...BUILTIN_3D_MODELS, ...BUILTIN_2D_ASSETS];
+    return [...projectAssets, ...BUILTIN_3D_MODELS, ...BUILTIN_2D_ASSETS, ...BUILTIN_AUDIO_ASSETS];
   }, [activeProject?.assets]);
+
+  const toggleAudioPreview = (asset: AssetReference) => {
+    if (playingAudioId === asset.id) {
+      audioEl?.pause();
+      setPlayingAudioId(null);
+      return;
+    }
+    audioEl?.pause();
+    const next = new Audio(asset.relativePath);
+    next.onended = () => setPlayingAudioId(null);
+    void next.play().catch(() => {});
+    setAudioEl(next);
+    setPlayingAudioId(asset.id);
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -239,14 +256,23 @@ export function AssetLibraryView() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        {(['all', 'image', 'animation', 'model'] as const).map((cat) => (
+        {(['all', 'image', 'animation', 'model', 'audio'] as const).map((cat) => (
           <button
             key={cat}
             type="button"
+            data-testid={`filter-asset-${cat}`}
             className={`btn btn-sm ${categoryFilter === cat ? 'btn-primary' : ''}`}
             onClick={() => setCategoryFilter(cat)}
           >
-            {cat === 'all' ? (isTh ? 'ทั้งหมด' : 'All') : cat === 'image' ? 'Images 2D' : cat === 'animation' ? 'Sprite Sheets' : '3D Models (GLB)'}
+            {cat === 'all'
+              ? isTh ? 'ทั้งหมด' : 'All'
+              : cat === 'image'
+                ? 'Images 2D'
+                : cat === 'animation'
+                  ? 'Sprite Sheets'
+                  : cat === 'model'
+                    ? '3D Models (GLB)'
+                    : isTh ? 'เสียง SFX/BGM' : 'Audio (WAV)'}
           </button>
         ))}
       </div>
@@ -273,6 +299,11 @@ export function AssetLibraryView() {
                     <Box size={32} />
                     <div style={{ fontSize: '10px', marginTop: '4px' }}>GLB • {asset.triangleCount ?? '?'}Δ</div>
                   </div>
+                ) : asset.category === 'audio' ? (
+                  <div style={{ textAlign: 'center', color: '#4ADE80' }}>
+                    <Volume2 size={32} />
+                    <div style={{ fontSize: '10px', marginTop: '4px' }}>WAV • CC0-1.0</div>
+                  </div>
                 ) : (
                   <img
                     src={asset.relativePath}
@@ -288,22 +319,43 @@ export function AssetLibraryView() {
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                <span className="badge">{asset.isSpriteSheet ? `Sheet ${asset.frameCount}f` : 'Image'}</span>
+                <span className="badge">
+                  {asset.category === 'audio'
+                    ? 'Audio WAV'
+                    : asset.category === 'model'
+                      ? '3D GLB'
+                      : asset.isSpriteSheet
+                        ? `Sheet ${asset.frameCount}f`
+                        : 'Image'}
+                </span>
                 {asset.tags.slice(0, 2).map((t) => (
                   <span key={t} className="badge">{t}</span>
                 ))}
               </div>
               <div style={{ display: 'flex', gap: '6px', marginTop: 'auto' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  style={{ flex: 1 }}
-                  data-testid={`btn-place-asset-${asset.id}`}
-                  onClick={() => placeInActiveScene(asset)}
-                >
-                  <Plus size={14} />
-                  {isTh ? 'วางลงฉาก' : 'Add to Scene'}
-                </button>
+                {asset.category === 'audio' ? (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${playingAudioId === asset.id ? 'btn-danger' : 'btn-primary'}`}
+                    style={{ flex: 1 }}
+                    data-testid={`btn-preview-audio-${asset.id}`}
+                    onClick={() => toggleAudioPreview(asset)}
+                  >
+                    {playingAudioId === asset.id ? <Square size={14} /> : <Play size={14} />}
+                    {playingAudioId === asset.id ? (isTh ? 'หยุดฟัง' : 'Stop') : isTh ? 'ทดลองฟัง' : 'Play'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ flex: 1 }}
+                    data-testid={`btn-place-asset-${asset.id}`}
+                    onClick={() => placeInActiveScene(asset)}
+                  >
+                    <Plus size={14} />
+                    {isTh ? 'วางลงฉาก' : 'Add to Scene'}
+                  </button>
+                )}
                 {isProjectOwned && (
                   <button
                     type="button"

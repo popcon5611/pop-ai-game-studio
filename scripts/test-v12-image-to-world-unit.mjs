@@ -196,3 +196,101 @@ test('3. All 6 New MCP Image-to-World Tools via Gateway API', async () => {
   assert.equal(gen.ok, true);
   assert.equal(gen.data.dimension, '2D');
 });
+
+test('4. V1.3 Built-in CC0 Audio Library WAV Headers (8 files)', () => {
+  const audioDir = path.join(rootDir, 'public', 'builtin-audio');
+  const expectedFiles = [
+    'sfx_coin.wav',
+    'sfx_jump.wav',
+    'sfx_hit.wav',
+    'sfx_win.wav',
+    'sfx_portal.wav',
+    'sfx_click.wav',
+    'bgm_village_loop.wav',
+    'bgm_dungeon_loop.wav',
+  ];
+  for (const file of expectedFiles) {
+    const full = path.join(audioDir, file);
+    assert.ok(fs.existsSync(full), `Missing audio asset: ${file}`);
+    const buf = fs.readFileSync(full);
+    assert.ok(buf.length > 44, `${file} too small`);
+    assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${file} missing RIFF header`);
+    assert.equal(buf.subarray(8, 12).toString('ascii'), 'WAVE', `${file} missing WAVE header`);
+  }
+});
+
+test('5. V1.3 Starter Templates (2D, 2.5D, 3D) Pass ProjectSchema & Pre-Build Readiness', async () => {
+  const { createProjectFromTemplate, ProjectSchema } = await import(
+    '../dist-server/src/shared/schema/projectSchema.js'
+  );
+  const { runPreBuildReadinessCheck } = await import(
+    '../dist-server/src/shared/export/preBuildValidator.js'
+  );
+  const templates = [
+    { id: 'tpl_v13_sky_runner_2d', dim: '2D' },
+    { id: 'tpl_v13_lantern_town_25d', dim: '2.5D' },
+    { id: 'tpl_v13_crystal_citadel_3d', dim: '3D' },
+  ];
+  for (const t of templates) {
+    const proj = createProjectFromTemplate({ name: `V13 ${t.id}`, templateId: t.id, dimension: t.dim });
+    const parsed = ProjectSchema.parse(proj);
+    assert.equal(parsed.dimension, t.dim);
+    assert.ok(parsed.scenes[0].entities.length >= 6, `${t.id} should have playable entities`);
+    if (t.dim === '2.5D') {
+      assert.ok(parsed.scenes[0].entities.some((e) => e.properties?.ySort === true), '2.5D template must have ySort entities');
+    }
+    if (t.dim === '3D') {
+      assert.ok(parsed.scenes[0].terrain3d && parsed.scenes[0].terrain3d.heights.length === 25 * 25, '3D template must have Terrain3D');
+    }
+    const readiness = runPreBuildReadinessCheck(parsed, 'web');
+    assert.ok(readiness.ready !== false, `${t.id} readiness failed: ${JSON.stringify(readiness)}`);
+  }
+});
+
+test('6. V1.3 AI Safe Tool Allowlist & SSE Stream Endpoint', async () => {
+  // Disallowed/admin tool must be rejected with 403
+  const blockedRes = await fetch(`${baseUrl}/api/v1/ai/chat/execute-tool`, {
+    method: 'POST',
+    headers: uiHeaders,
+    body: JSON.stringify({ toolName: 'project_restore', args: {} }),
+  });
+  assert.equal(blockedRes.status, 403, 'Disallowed tool must return 403');
+
+  // Allowlisted tool (entity_add) succeeds on a valid project
+  const pRes = await (
+    await fetch(`${baseUrl}/api/v1/projects`, {
+      method: 'POST',
+      headers: uiHeaders,
+      body: JSON.stringify({ name: 'AI Tool Exec Test', dimension: '2D', templateId: 'tpl_v13_sky_runner_2d' }),
+    })
+  ).json();
+  const allowedRes = await fetch(`${baseUrl}/api/v1/ai/chat/execute-tool`, {
+    method: 'POST',
+    headers: uiHeaders,
+    body: JSON.stringify({
+      projectId: pRes.project.id,
+      toolName: 'entity_add',
+      args: { projectId: pRes.project.id, name: 'AI_Coin', kind: 'coin', position: { x: 200, y: 200, z: 0 } },
+    }),
+  });
+  assert.equal(allowedRes.status, 200, 'Allowlisted tool entity_add must return 200');
+  const allowedJson = await allowedRes.json();
+  assert.equal(allowedJson.ok, true);
+
+  // SSE stream endpoint returns text/event-stream (even if Ollama offline it emits error/done cleanly)
+  const sseRes = await fetch(`${baseUrl}/api/v1/ai/chat/stream`, {
+    method: 'POST',
+    headers: uiHeaders,
+    body: JSON.stringify({
+      providerId: 'prov_ollama',
+      model: 'qwen2.5:latest',
+      messages: [{ role: 'user', content: 'Say OK in one word.' }],
+    }),
+  });
+  assert.ok(
+    (sseRes.headers.get('content-type') || '').includes('text/event-stream'),
+    `Expected text/event-stream, got ${sseRes.headers.get('content-type')}`
+  );
+  const sseBody = await sseRes.text();
+  assert.ok(sseBody.includes('event: '), 'SSE stream must emit at least one event');
+});

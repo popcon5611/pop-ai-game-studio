@@ -329,21 +329,31 @@ export function generateWorldIntoScene(
     ? scene.entities.filter((e) => e.tag !== 'GeneratedWorld')
     : [];
 
-  if (scene.dimension === '2D') {
+  if (scene.dimension === '2D' || scene.dimension === '2.5D') {
+    const is25d = scene.dimension === '2.5D';
     const tilemap2d = build2DTilemap(options.biome, options.size, rng);
     const props: SceneEntity[] = [];
+    const propTextures =
+      options.biome === 'village'
+        ? ['/builtin-assets/fantasy_house.png', '/builtin-assets/fantasy_tree.png', '/builtin-assets/fantasy_rock.png']
+        : options.biome === 'dungeon'
+          ? ['/builtin-assets/fantasy_rock.png', '/builtin-assets/fantasy_portal.png']
+          : ['/builtin-assets/fantasy_tree.png', '/builtin-assets/fantasy_rock.png'];
+
     for (let i = 0; i < Math.min(12, size.propCount); i++) {
       const col = 2 + Math.floor(rng() * (tilemap2d.cols - 4));
       const row = 2 + Math.floor(rng() * (tilemap2d.rows - 4));
       const isCoin = i % 3 === 0;
+      const tex = propTextures[i % propTextures.length];
+      const isHouse = tex.includes('house');
       props.push({
         id: makeStableId('ent'),
-        name: isCoin ? `World_Coin_${i + 1}` : `World_Tree_${i + 1}`,
+        name: isCoin ? `World_Coin_${i + 1}` : isHouse ? `World_House_${i + 1}` : `World_Prop_${i + 1}`,
         kind: isCoin ? 'coin' : 'sprite',
-        tag: 'GeneratedWorld',
+        tag: !isCoin && is25d ? 'DepthOccluder' : 'GeneratedWorld',
         visible: true,
         locked: false,
-        color: isCoin ? '#FBBF24' : '#22C55E',
+        color: isCoin ? '#FBBF24' : isHouse ? '#F59E0B' : '#22C55E',
         position: {
           x: col * tilemap2d.tileSize + tilemap2d.tileSize / 2,
           y: row * tilemap2d.tileSize + tilemap2d.tileSize / 2,
@@ -351,22 +361,22 @@ export function generateWorldIntoScene(
         },
         rotation: { x: 0, y: 0, z: 0 },
         scale: { x: 1, y: 1, z: 1 },
-        width: isCoin ? 26 : 38,
-        height: isCoin ? 26 : 38,
+        width: isCoin ? 28 : isHouse ? 108 : 56,
+        height: isCoin ? 28 : isHouse ? 108 : 64,
         zIndex: isCoin ? 20 : 15,
         groupId: null,
         parentId: null,
         components: isCoin
           ? {
-              spriteRenderer: { textureUrl: '/builtin-assets/fantasy_coin_sheet.png', tint: '#FBBF24', flipX: false, flipY: false, isSpriteSheet: true, frameWidth: 32, frameHeight: 32, frameRate: 10, tileRepeat: false, opacity: 1 },
+              spriteRenderer: { textureUrl: '/builtin-assets/fantasy_coin_sheet.png', tint: '#FFFFFF', flipX: false, flipY: false, isSpriteSheet: true, frameWidth: 32, frameHeight: 32, frameRate: 10, tileRepeat: false, opacity: 1 },
               collider: { shape: 'circle', isTrigger: true, width: 24, height: 24 },
               collectible: { points: 10, healAmount: 0, requiredForWin: true },
             }
           : {
-              spriteRenderer: { textureUrl: '/builtin-assets/fantasy_tree.png', tint: '#22C55E', flipX: false, flipY: false, isSpriteSheet: false, frameRate: 8, tileRepeat: false, opacity: 1 },
-              collider: { shape: 'box', isTrigger: false, width: 32, height: 32 },
+              spriteRenderer: { textureUrl: tex, tint: '#FFFFFF', flipX: false, flipY: false, isSpriteSheet: false, frameRate: 8, tileRepeat: false, opacity: 1 },
+              collider: { shape: 'box', isTrigger: false, width: isHouse ? 84 : 36, height: isHouse ? 40 : 28 },
             },
-        properties: {},
+        properties: is25d ? { generatedWorld: true, ...(!isCoin ? { ySort: true } : {}) } : { generatedWorld: true },
       });
     }
 
@@ -383,13 +393,13 @@ export function generateWorldIntoScene(
         position: { x: 192, y: Math.floor(tilemap2d.rows / 2) * tilemap2d.tileSize + 24, z: 0 },
         rotation: { x: 0, y: 0, z: 0 },
         scale: { x: 1, y: 1, z: 1 },
-        width: 42,
-        height: 42,
+        width: 44,
+        height: 48,
         zIndex: 30,
         groupId: null,
         parentId: null,
         components: {
-          spriteRenderer: { textureUrl: '/builtin-assets/fantasy_hero_sheet.png', tint: '#22D3EE', flipX: false, flipY: false, isSpriteSheet: true, frameWidth: 48, frameHeight: 48, frameRate: 8, tileRepeat: false, opacity: 1 },
+          spriteRenderer: { textureUrl: '/builtin-assets/fantasy_hero_sheet.png', tint: '#FFFFFF', flipX: false, flipY: false, isSpriteSheet: true, frameWidth: 48, frameHeight: 48, frameRate: 8, tileRepeat: false, opacity: 1 },
           collider: { shape: 'box', isTrigger: false, width: 32, height: 32 },
           physicsBody: { bodyType: 'dynamic', useGravity: false, bounce: 0, drag: 10, collideWorldBounds: true, patrolDistance: 0, patrolSpeed: 70 },
           playerController: { controlScheme: 'topdown_4way', moveSpeed: 230, runMultiplier: 1.4, jumpForce: 0 },
@@ -397,7 +407,7 @@ export function generateWorldIntoScene(
           health: { current: 5, max: 5, invulnerableMs: 1000 },
           score: { initialScore: 0, labelTh: 'คะแนน' },
         },
-        properties: {},
+        properties: is25d ? { ySort: true } : {},
       });
     }
 
@@ -408,6 +418,8 @@ export function generateWorldIntoScene(
       worldWidth: tilemap2d.cols * tilemap2d.tileSize,
       worldHeight: tilemap2d.rows * tilemap2d.tileSize,
       tilemap2d,
+      terrain3d: undefined,
+      environment3d: undefined,
       worldAtmosphere: options.atmosphere,
       entities: [...baseEntities, ...props],
     };

@@ -13,6 +13,7 @@ import {
 } from '../../src/shared/ai/gatewayContracts.js';
 import { BUILTIN_2D_ASSETS } from '../../src/shared/assets/builtinAssets.js';
 import { BUILTIN_3D_MODELS } from '../../src/shared/assets/builtinModels3d.js';
+import { BUILTIN_AUDIO_ASSETS } from '../../src/shared/assets/builtinAudio.js';
 import { runPreBuildReadinessCheck } from '../../src/shared/export/preBuildValidator.js';
 import {
   LOGIC_RULE_TEMPLATES,
@@ -54,7 +55,7 @@ export interface StudioToolContext {
 
 interface InternalToolEntry {
   def: McpToolDefinition;
-  zodSchema: z.ZodTypeAny;
+  zodSchema: z.ZodType;
   extractProjectId?: (args: Record<string, unknown>) => string | undefined;
   handler: (args: Record<string, unknown>, ctx: StudioToolContext) => Promise<unknown> | unknown;
 }
@@ -122,7 +123,7 @@ export class StudioToolRegistry {
     requiredScope: PermissionScope,
     mutating: boolean,
     inputSchema: Record<string, unknown>,
-    zodSchema: z.ZodTypeAny,
+    zodSchema: z.ZodType,
     handler: InternalToolEntry['handler'],
     extractProjectId?: (args: Record<string, unknown>) => string | undefined
   ) {
@@ -512,49 +513,85 @@ export class StudioToolRegistry {
     this.register(
       'scene_create',
       'scene',
-      'Create a new scene inside a project and optionally activate it.',
+      'Create a new scene inside a project (with optional dimension, world size, gravity, colors, audio) and optionally activate it.',
       'edit',
       true,
-      { type: 'object', required: ['projectId', 'name'], properties: { projectId: { type: 'string' }, name: { type: 'string' }, activate: { type: 'boolean' }, expectedRevision: { type: 'number' } } },
-      z.object({ projectId: idSchema, name: z.string().min(1).max(80), activate: z.boolean().default(true), expectedRevision: revSchema }),
+      {
+        type: 'object',
+        required: ['projectId', 'name'],
+        properties: {
+          projectId: { type: 'string' },
+          name: { type: 'string' },
+          dimension: { type: 'string', enum: ['2D', '2.5D', '3D'] },
+          worldWidth: { type: 'number' },
+          worldHeight: { type: 'number' },
+          gravity: { type: 'number' },
+          backgroundColor: { type: 'string' },
+          ambientColor: { type: 'string' },
+          gridSize: { type: 'number' },
+          audio: { type: 'object' },
+          activate: { type: 'boolean' },
+          expectedRevision: { type: 'number' },
+        },
+      },
+      z.object({
+        projectId: idSchema,
+        name: z.string().min(1).max(80),
+        dimension: z.enum(['2D', '2.5D', '3D']).optional(),
+        worldWidth: z.number().int().min(40).max(8192).default(1600),
+        worldHeight: z.number().int().min(40).max(8192).default(1000),
+        gravity: z.number().finite().default(0),
+        backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#101628'),
+        ambientColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#101628'),
+        gridSize: z.number().int().min(1).max(128).default(32),
+        audio: z.record(z.string(), z.unknown()).optional(),
+        activate: z.boolean().default(true),
+        expectedRevision: revSchema,
+      }),
       (args, ctx) => {
         const project = this.deps.projectService.openProject(String(args.projectId));
         const sceneId = makeStableId('scn');
+        const dim = (args.dimension as GameProject['dimension'] | undefined) ?? project.dimension;
         project.scenes.push({
           id: sceneId,
           name: String(args.name),
-          dimension: project.dimension,
-          ambientColor: '#101628',
-          backgroundColor: '#101628',
-          worldWidth: 1600,
-          worldHeight: 1000,
-          gridSize: 32,
+          dimension: dim,
+          ambientColor: String(args.ambientColor),
+          backgroundColor: String(args.backgroundColor),
+          worldWidth: Number(args.worldWidth),
+          worldHeight: Number(args.worldHeight),
+          gridSize: Number(args.gridSize),
           snapToGrid: true,
           showGrid: true,
-          gravity: 0,
-          environment3d: {
-            skyColor: '#1E293B',
-            horizonColor: '#0F172A',
-            fogEnabled: false,
-            fogColor: '#1E293B',
-            fogNear: 28,
-            fogFar: 120,
-            ambientColor: '#CBD5E1',
-            ambientIntensity: 0.7,
-            sunColor: '#FEF3C7',
-            sunIntensity: 1.2,
-            sunPosition: { x: 24, y: 38, z: 18 },
-            shadowsEnabled: true,
-            waterEnabled: false,
-            waterLevel: -0.35,
-          },
+          gravity: Number(args.gravity),
+          ...(dim === '3D'
+            ? {
+                environment3d: {
+                  skyColor: '#1E293B',
+                  horizonColor: '#0F172A',
+                  fogEnabled: false,
+                  fogColor: '#1E293B',
+                  fogNear: 28,
+                  fogFar: 120,
+                  ambientColor: '#CBD5E1',
+                  ambientIntensity: 0.7,
+                  sunColor: '#FEF3C7',
+                  sunIntensity: 1.2,
+                  sunPosition: { x: 24, y: 38, z: 18 },
+                  shadowsEnabled: true,
+                  waterEnabled: false,
+                  waterLevel: -0.35,
+                },
+              }
+            : {}),
+          ...(args.audio ? { audio: args.audio as GameProject['scenes'][number]['audio'] } : {}),
           worldAtmosphere: { timeOfDay: 'day', weather: 'clear', weatherIntensity: 0 },
           groups: [],
           entities: [],
         });
         if (args.activate) project.activeSceneId = sceneId;
         const saved = saveWithConcurrency(this.deps, project.id, ctx.auth.agentId, project, { expectedRevision: args.expectedRevision as number | undefined });
-        return { sceneId, activeSceneId: saved.project.activeSceneId, revision: saved.revision };
+        return { sceneId, dimension: dim, activeSceneId: saved.project.activeSceneId, revision: saved.revision };
       }
     );
 
@@ -647,12 +684,22 @@ export class StudioToolRegistry {
       z.object({
         projectId: idSchema,
         sceneId: z.string().optional(),
-        name: z.string().min(1).max(80),
+        name: z.string().min(1).max(120),
         kind: EntityKindSchema.default('sprite'),
-        tag: z.string().max(40).default('Untagged'),
+        tag: z.string().max(60).default('Untagged'),
+        color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B82F6'),
+        width: z.number().positive().default(48),
+        height: z.number().positive().default(48),
+        zIndex: z.number().int().optional(),
+        visible: z.boolean().default(true),
+        locked: z.boolean().default(false),
+        parentId: z.string().nullable().default(null),
+        groupId: z.string().nullable().default(null),
         position: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite().default(0) }).default({ x: 320, y: 240, z: 0 }),
+        rotation: z.object({ x: z.number().finite().default(0), y: z.number().finite().default(0), z: z.number().finite().default(0) }).default({ x: 0, y: 0, z: 0 }),
         scale: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite().default(1) }).default({ x: 1, y: 1, z: 1 }),
         components: z.record(z.string(), z.unknown()).optional(),
+        properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
         expectedRevision: revSchema,
       }),
       (args, ctx) => {
@@ -664,19 +711,19 @@ export class StudioToolRegistry {
           name: String(args.name),
           kind: args.kind as SceneEntity['kind'],
           tag: String(args.tag ?? 'Untagged'),
-          color: '#3B82F6',
-          width: 48,
-          height: 48,
-          zIndex: 10 + scene.entities.length,
-          visible: true,
-          locked: false,
-          parentId: null,
-          groupId: null,
+          color: String(args.color ?? '#3B82F6'),
+          width: Number(args.width ?? 48),
+          height: Number(args.height ?? 48),
+          zIndex: typeof args.zIndex === 'number' ? args.zIndex : 10 + scene.entities.length,
+          visible: Boolean(args.visible ?? true),
+          locked: Boolean(args.locked ?? false),
+          parentId: (args.parentId as string | null) ?? null,
+          groupId: (args.groupId as string | null) ?? null,
           position: args.position as SceneEntity['position'],
-          rotation: { x: 0, y: 0, z: 0 },
+          rotation: (args.rotation ?? { x: 0, y: 0, z: 0 }) as SceneEntity['rotation'],
           scale: args.scale as SceneEntity['scale'],
           components: (args.components ?? {}) as SceneEntity['components'],
-          properties: {},
+          properties: (args.properties ?? {}) as SceneEntity['properties'],
         };
         scene.entities.push(newEntity);
         const saved = saveWithConcurrency(this.deps, project.id, ctx.auth.agentId, project, {
@@ -698,11 +745,18 @@ export class StudioToolRegistry {
         projectId: idSchema,
         sceneId: z.string().optional(),
         entityId: idSchema,
+        name: z.string().min(1).max(120).optional(),
+        tag: z.string().min(1).max(60).optional(),
+        color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+        width: z.number().positive().optional(),
+        height: z.number().positive().optional(),
+        zIndex: z.number().int().optional(),
         position: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).optional(),
         rotation: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).optional(),
         scale: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).optional(),
         visible: z.boolean().optional(),
         locked: z.boolean().optional(),
+        properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
         expectedRevision: revSchema,
       }),
       (args, ctx) => {
@@ -710,11 +764,18 @@ export class StudioToolRegistry {
         const scene = getActiveScene(project, args.sceneId ? String(args.sceneId) : undefined);
         const entity = scene.entities.find((e) => e.id === args.entityId);
         if (!entity) throw new HttpError(404, `ไม่พบวัตถุ ${args.entityId}`);
+        if (typeof args.name === 'string') entity.name = args.name;
+        if (typeof args.tag === 'string') entity.tag = args.tag;
+        if (typeof args.color === 'string') entity.color = args.color;
+        if (typeof args.width === 'number') entity.width = args.width;
+        if (typeof args.height === 'number') entity.height = args.height;
+        if (typeof args.zIndex === 'number') entity.zIndex = args.zIndex;
         if (args.position) entity.position = args.position as SceneEntity['position'];
         if (args.rotation) entity.rotation = args.rotation as SceneEntity['rotation'];
         if (args.scale) entity.scale = args.scale as SceneEntity['scale'];
         if (typeof args.visible === 'boolean') entity.visible = args.visible;
         if (typeof args.locked === 'boolean') entity.locked = args.locked;
+        if (args.properties) entity.properties = { ...entity.properties, ...(args.properties as SceneEntity['properties']) };
         const saved = saveWithConcurrency(this.deps, project.id, ctx.auth.agentId, project, {
           sceneId: scene.id,
           entityId: entity.id,
@@ -874,6 +935,8 @@ export class StudioToolRegistry {
         biome: z.enum(['forest', 'village', 'dungeon', 'desert', 'snow']).default('village'),
         size: z.enum(['small', 'medium', 'large']).default('small'),
         seed: z.number().int().default(12345),
+        dimension: z.enum(['2D', '2.5D', '3D']).optional(),
+        bgmUrl: z.string().max(260).optional(),
         timeOfDay: z.enum(['dawn', 'day', 'sunset', 'night']).default('day'),
         weather: z.enum(['clear', 'rain', 'snow', 'mist']).default('clear'),
         keepExisting: z.boolean().default(true),
@@ -882,6 +945,7 @@ export class StudioToolRegistry {
       (args, ctx) => {
         const project = this.deps.projectService.openProject(String(args.projectId));
         const scene = getActiveScene(project, args.sceneId ? String(args.sceneId) : undefined);
+        if (args.dimension) scene.dimension = args.dimension as GameProject['dimension'];
         const updatedScene = generateWorldIntoScene(scene, {
           biome: args.biome as 'forest' | 'village' | 'dungeon' | 'desert' | 'snow',
           size: args.size as 'small' | 'medium' | 'large',
@@ -893,6 +957,9 @@ export class StudioToolRegistry {
           },
           keepExisting: Boolean(args.keepExisting),
         });
+        if (typeof args.bgmUrl === 'string' && args.bgmUrl) {
+          updatedScene.audio = { ...(updatedScene.audio ?? { bgmVolume: 0.35, bgmLoop: true, sfxMap: {} }), bgmUrl: args.bgmUrl };
+        }
         project.scenes = project.scenes.map((s) => (s.id === scene.id ? updatedScene : s));
         const saved = saveWithConcurrency(this.deps, project.id, ctx.auth.agentId, project, {
           sceneId: scene.id,
@@ -901,6 +968,7 @@ export class StudioToolRegistry {
         });
         return {
           sceneId: scene.id,
+          dimension: updatedScene.dimension,
           biome: args.biome,
           seed: args.seed,
           entityCount: updatedScene.entities.length,
@@ -924,6 +992,18 @@ export class StudioToolRegistry {
         timeOfDay: z.enum(['dawn', 'day', 'sunset', 'night']),
         weather: z.enum(['clear', 'rain', 'snow', 'mist']),
         weatherIntensity: z.number().min(0).max(1).default(0.45),
+        backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+        ambientColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+        worldWidth: z.number().int().min(40).max(8192).optional(),
+        worldHeight: z.number().int().min(40).max(8192).optional(),
+        gravity: z.number().finite().optional(),
+        audio: z.object({
+          bgmUrl: z.string().max(260).optional(),
+          bgmAssetId: z.string().max(80).optional(),
+          bgmVolume: z.number().min(0).max(1).default(0.35),
+          bgmLoop: z.boolean().default(true),
+          sfxMap: z.record(z.string(), z.string().max(260)).default({}),
+        }).optional(),
         expectedRevision: revSchema,
       }),
       (args, ctx) => {
@@ -935,9 +1015,20 @@ export class StudioToolRegistry {
           weatherIntensity: Number(args.weatherIntensity),
         };
         scene.worldAtmosphere = atmo;
-        scene.environment3d = applyAtmosphereToEnvironment3D(scene.environment3d, atmo);
+        if (typeof args.backgroundColor === 'string') scene.backgroundColor = args.backgroundColor;
+        if (typeof args.ambientColor === 'string') scene.ambientColor = args.ambientColor;
+        if (typeof args.worldWidth === 'number') scene.worldWidth = args.worldWidth;
+        if (typeof args.worldHeight === 'number') scene.worldHeight = args.worldHeight;
+        if (typeof args.gravity === 'number') scene.gravity = args.gravity;
+        if (args.audio) {
+          const nextAudio = args.audio as NonNullable<GameProject['scenes'][number]['audio']>;
+          scene.audio = { ...(scene.audio ?? { bgmVolume: 0.35, bgmLoop: true, sfxMap: {} }), ...nextAudio };
+        }
+        if (scene.dimension === '3D') {
+          scene.environment3d = applyAtmosphereToEnvironment3D(scene.environment3d, atmo);
+        }
         const saved = saveWithConcurrency(this.deps, project.id, ctx.auth.agentId, project, { sceneId: scene.id, expectedRevision: args.expectedRevision as number | undefined });
-        return { sceneId: scene.id, worldAtmosphere: scene.worldAtmosphere, revision: saved.revision };
+        return { sceneId: scene.id, worldAtmosphere: scene.worldAtmosphere, audio: scene.audio, revision: saved.revision };
       }
     );
 
@@ -970,20 +1061,21 @@ export class StudioToolRegistry {
     this.register(
       'asset_search',
       'asset',
-      'Search built-in 2D/3D assets and project assets by keyword or dimension.',
+      'Search built-in 2D/3D/Audio assets and project assets by keyword or kind.',
       'read',
       false,
-      { type: 'object', properties: { projectId: { type: 'string' }, query: { type: 'string' }, kind: { type: 'string', enum: ['all', '2d', '3d'] } } },
-      z.object({ projectId: z.string().optional(), query: z.string().default(''), kind: z.enum(['all', '2d', '3d']).default('all') }),
+      { type: 'object', properties: { projectId: { type: 'string' }, query: { type: 'string' }, kind: { type: 'string', enum: ['all', '2d', '3d', 'audio'] } } },
+      z.object({ projectId: z.string().optional(), query: z.string().default(''), kind: z.enum(['all', '2d', '3d', 'audio']).default('all') }),
       (args) => {
         const q = String(args.query ?? '').toLowerCase();
         const projectAssets = args.projectId ? this.deps.projectService.openProject(String(args.projectId)).assets : [];
-        const list2d = args.kind === '3d' ? [] : BUILTIN_2D_ASSETS;
-        const list3d = args.kind === '2d' ? [] : BUILTIN_3D_MODELS;
-        const combined = [...projectAssets, ...list2d, ...list3d].filter(
-          (a) => !q || a.name.toLowerCase().includes(q) || a.category.toLowerCase().includes(q)
+        const list2d = args.kind === 'all' || args.kind === '2d' ? BUILTIN_2D_ASSETS : [];
+        const list3d = args.kind === 'all' || args.kind === '3d' ? BUILTIN_3D_MODELS : [];
+        const listAudio = args.kind === 'all' || args.kind === 'audio' ? BUILTIN_AUDIO_ASSETS : [];
+        const combined = [...projectAssets, ...list2d, ...list3d, ...listAudio].filter(
+          (a) => !q || a.name.toLowerCase().includes(q) || a.category.toLowerCase().includes(q) || a.tags.some((t) => t.toLowerCase().includes(q))
         );
-        return { total: combined.length, assets: combined.slice(0, 40) };
+        return { total: combined.length, assets: combined.slice(0, 60) };
       }
     );
 
@@ -997,7 +1089,7 @@ export class StudioToolRegistry {
       z.object({ projectId: z.string().optional(), assetId: z.string().min(2) }),
       (args) => {
         const projectAssets = args.projectId ? this.deps.projectService.openProject(String(args.projectId)).assets : [];
-        const asset = [...projectAssets, ...BUILTIN_2D_ASSETS, ...BUILTIN_3D_MODELS].find((a) => a.id === args.assetId);
+        const asset = [...projectAssets, ...BUILTIN_2D_ASSETS, ...BUILTIN_3D_MODELS, ...BUILTIN_AUDIO_ASSETS].find((a) => a.id === args.assetId);
         if (!asset) throw new HttpError(404, `ไม่พบ Asset ${args.assetId}`);
         return { asset };
       }
@@ -1014,20 +1106,31 @@ export class StudioToolRegistry {
         projectId: idSchema,
         name: z.string().min(1).max(100),
         category: z.enum(['model', 'image', 'audio', 'animation', 'prefab']).default('image'),
+        kind: z.enum(['model', 'image', 'audio', 'animation', 'prefab']).optional(),
         fileName: z.string().min(3).max(120),
         dataBase64: z.string().min(8),
+        isSpriteSheet: z.boolean().optional(),
+        frameWidth: z.number().int().positive().optional(),
+        frameHeight: z.number().int().positive().optional(),
+        frameCount: z.number().int().positive().optional(),
         license: z.string().max(80).default('CC0 / User Owned'),
         source: z.string().max(120).default('MCP Import'),
+        tags: z.array(z.string()).max(12).optional(),
       }),
       (args, ctx) => {
         this.deps.lockService.assertCanMutate(String(args.projectId), ctx.auth.agentId);
         return this.deps.assetService.importProjectAsset(String(args.projectId), {
           name: String(args.name),
-          category: args.category as 'model' | 'image' | 'audio' | 'animation' | 'prefab',
+          category: (args.kind ?? args.category) as 'model' | 'image' | 'audio' | 'animation' | 'prefab',
           fileName: String(args.fileName),
           dataBase64: String(args.dataBase64),
+          isSpriteSheet: args.isSpriteSheet as boolean | undefined,
+          frameWidth: args.frameWidth as number | undefined,
+          frameHeight: args.frameHeight as number | undefined,
+          frameCount: args.frameCount as number | undefined,
           license: String(args.license),
           source: String(args.source),
+          tags: args.tags as string[] | undefined,
         });
       }
     );
@@ -1296,21 +1399,40 @@ export class StudioToolRegistry {
         nameTh: z.string().min(1).max(140),
         eventType: LogicEventTypeSchema,
         eventTag: z.string().max(60).default(''),
-        actionType: LogicActionTypeSchema,
-        actionValue: z.union([z.number().finite(), z.string().max(200), z.boolean()]).default(10),
+        actionType: LogicActionTypeSchema.optional(),
+        actionTarget: z.string().max(120).default(''),
+        actionValue: z.union([z.number().finite(), z.string().max(240), z.boolean()]).default(10),
+        conditions: z.array(z.object({
+          variableName: z.string().min(1).max(60),
+          operator: z.enum(['==', '!=', '>=', '<=', '>', '<']).default('>='),
+          compareValue: z.union([z.number().finite(), z.boolean(), z.string().max(200)]).default(0),
+        })).default([]),
+        actions: z.array(z.object({
+          type: LogicActionTypeSchema,
+          target: z.string().max(120).default(''),
+          value: z.union([z.number().finite(), z.boolean(), z.string().max(240)]).default(10),
+        })).optional(),
         expectedRevision: revSchema,
       }),
       (args, ctx) => {
         const project = this.deps.projectService.openProject(String(args.projectId));
         const ruleId = makeStableId('rul');
+        const rawActions = Array.isArray(args.actions) && args.actions.length > 0
+          ? args.actions
+          : [{
+              type: (args.actionType ?? 'add_score') as GameProject['visualLogic']['rules'][number]['actions'][number]['type'],
+              target: String(args.actionTarget ?? ''),
+              value: args.actionValue as string | number | boolean,
+            }];
+        const rawConds = Array.isArray(args.conditions) ? args.conditions : [];
         project.visualLogic.rules.push({
           id: ruleId,
           nameTh: String(args.nameTh),
           enabled: true,
           eventType: args.eventType as GameProject['visualLogic']['rules'][number]['eventType'],
           eventTag: String(args.eventTag ?? ''),
-          conditions: [],
-          actions: [{ id: makeStableId('act'), type: args.actionType as GameProject['visualLogic']['rules'][number]['actions'][number]['type'], target: '', value: args.actionValue as string | number | boolean }],
+          conditions: rawConds.map((c) => ({ id: makeStableId('cnd'), ...c })) as GameProject['visualLogic']['rules'][number]['conditions'],
+          actions: rawActions.map((a) => ({ id: makeStableId('act'), ...a })) as GameProject['visualLogic']['rules'][number]['actions'],
           nodeLayout: { x: 40, y: 40 + project.visualLogic.rules.length * 100 },
         });
         const saved = saveWithConcurrency(this.deps, project.id, ctx.auth.agentId, project, { expectedRevision: args.expectedRevision as number | undefined });
@@ -1409,7 +1531,12 @@ export class StudioToolRegistry {
         labelTh: z.string().min(1).max(120),
         xPercent: z.number().min(0).max(95).default(4),
         yPercent: z.number().min(0).max(95).default(4),
-        bindingKey: z.enum(['', 'hp', 'score', 'gold', 'level']).default(''),
+        widthPx: z.number().int().min(40).max(600).default(180),
+        heightPx: z.number().int().min(24).max(300).default(40),
+        color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#F8FAFC'),
+        bgColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#121629'),
+        bindingKey: z.enum(['', 'hp', 'score', 'gold', 'level', 'scene', 'enemies']).default(''),
+        onClickEventTag: z.string().max(60).default(''),
         expectedRevision: revSchema,
       }),
       (args, ctx) => {
@@ -1428,12 +1555,12 @@ export class StudioToolRegistry {
           labelTh: String(args.labelTh),
           xPercent: Number(args.xPercent),
           yPercent: Number(args.yPercent),
-          widthPx: 180,
-          heightPx: 40,
-          color: '#F8FAFC',
-          bgColor: '#121629',
-          bindingKey: args.bindingKey as '',
-          onClickEventTag: '',
+          widthPx: Number(args.widthPx ?? 180),
+          heightPx: Number(args.heightPx ?? 40),
+          color: String(args.color ?? '#F8FAFC'),
+          bgColor: String(args.bgColor ?? '#121629'),
+          bindingKey: args.bindingKey as '' | 'hp' | 'score' | 'gold' | 'level' | 'scene' | 'enemies',
+          onClickEventTag: String(args.onClickEventTag ?? ''),
           visible: true,
         });
         const saved = saveWithConcurrency(this.deps, project.id, ctx.auth.agentId, project, { expectedRevision: args.expectedRevision as number | undefined });
@@ -1504,10 +1631,11 @@ export class StudioToolRegistry {
       'playtest',
       false,
       { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' }, durationMs: { type: 'number' }, keys: { type: 'array', items: { type: 'string' } } } },
-      z.object({ projectId: idSchema, durationMs: z.number().int().min(500).max(15000).default(1600), keys: z.array(z.string()).max(12).optional() }),
+      z.object({ projectId: idSchema, sceneId: z.string().optional(), durationMs: z.number().int().min(500).max(15000).default(1600), keys: z.array(z.string()).max(12).optional() }),
       async (args) =>
         this.deps.visualService.runAutomatedPlaytest({
           projectId: String(args.projectId),
+          sceneId: args.sceneId ? String(args.sceneId) : undefined,
           durationMs: Number(args.durationMs),
           keys: args.keys as string[] | undefined,
         })
@@ -1522,18 +1650,22 @@ export class StudioToolRegistry {
       { type: 'object', properties: { projectId: { type: 'string' }, view: { type: 'string', enum: ['editor', 'game', 'app'] }, width: { type: 'number' }, height: { type: 'number' }, label: { type: 'string' } } },
       z.object({
         projectId: z.string().optional(),
+        sceneId: z.string().optional(),
         view: z.enum(['editor', 'game', 'app']).default('editor'),
         width: z.number().int().min(360).max(1920).default(1280),
         height: z.number().int().min(360).max(1080).default(720),
         label: z.string().max(48).optional(),
+        includeBase64: z.boolean().default(true),
       }),
       async (args) =>
         this.deps.visualService.captureRealScreenshot({
           projectId: args.projectId ? String(args.projectId) : undefined,
+          sceneId: args.sceneId ? String(args.sceneId) : undefined,
           view: args.view as 'editor' | 'game' | 'app',
           width: Number(args.width),
           height: Number(args.height),
           label: args.label ? String(args.label) : undefined,
+          includeBase64: Boolean(args.includeBase64),
         })
     );
 
@@ -1695,7 +1827,7 @@ export class StudioToolRegistry {
     this.register(
       'batch_execute',
       'collaboration',
-      'Execute up to 15 tool calls in sequence with a single safety checkpoint beforehand to save tokens and round-trips.',
+      'Execute up to 40 tool calls in sequence with a single safety checkpoint and $N.field / $last.field reference chaining.',
       'edit',
       true,
       {
@@ -1723,15 +1855,46 @@ export class StudioToolRegistry {
             })
           )
           .min(1)
-          .max(15),
+          .max(40),
       }),
       async (args, ctx) => {
+        const resolveRef = (val: unknown, results: Array<{ data?: unknown }>): unknown => {
+          if (typeof val === 'string' && val.startsWith('$')) {
+            const m = val.match(/^\$(last|\d+)\.([a-zA-Z0-9_.]+)$/);
+            if (m) {
+              const idx = m[1] === 'last' ? results.length - 1 : Number(m[1]);
+              const target = results[idx]?.data;
+              if (target && typeof target === 'object') {
+                let cur: unknown = target;
+                for (const key of m[2].split('.')) {
+                  if (cur && typeof cur === 'object' && key in (cur as Record<string, unknown>)) {
+                    cur = (cur as Record<string, unknown>)[key];
+                  } else {
+                    return val;
+                  }
+                }
+                return cur;
+              }
+            }
+          } else if (Array.isArray(val)) {
+            return val.map((item) => resolveRef(item, results));
+          } else if (val && typeof val === 'object') {
+            const out: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+              out[k] = resolveRef(v, results);
+            }
+            return out;
+          }
+          return val;
+        };
+
         const projectId = String(args.projectId);
         this.deps.lockService.assertCanMutate(projectId, ctx.auth.agentId);
         const checkpoint = this.deps.backupService.createBackup(projectId, 'ก่อน Batch Execute จาก Agent', 'checkpoint');
         const results: Array<{ toolName: string; ok: boolean; data?: unknown; error?: string }> = [];
         for (const call of args.calls as Array<{ toolName: string; args: Record<string, unknown> }>) {
-          const mergedArgs = { projectId, ...call.args };
+          const resolvedArgs = resolveRef(call.args, results) as Record<string, unknown>;
+          const mergedArgs = { projectId, ...resolvedArgs };
           const res = await this.invoke(call.toolName, mergedArgs, ctx);
           results.push({ toolName: call.toolName, ok: res.ok, data: res.data, error: res.error });
           if (!res.ok) break;

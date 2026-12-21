@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { RuntimeAudioManager, type RuntimeAudioDebugState } from '../../shared/audio/runtimeAudioManager.js';
 import type { SceneDefinition, SceneEntity } from '../../shared/schema/projectSchema.js';
 import { buildTerrain3DMesh } from '../world-studio/terrain3dMesh.js';
 import {
+  NearbyNpc3DInfo,
   Runtime3DState,
   Virtual3DInput,
   apply3DCollectible,
@@ -21,15 +23,30 @@ export interface Telemetry3DRuntime {
   rendererName: string;
   state: Runtime3DState;
   playerPos: { x: number; y: number; z: number } | null;
+  audioState?: RuntimeAudioDebugState;
 }
 
 export interface Three3DCallbacks {
   onTelemetry: (t: Telemetry3DRuntime) => void;
   onError: (msg: string) => void;
+  onCollect?: (ent: SceneEntity) => void;
+  onEnemyDefeat?: (ent: SceneEntity, isBoss: boolean) => void;
+  onNpcInteract?: (npc: NearbyNpc3DInfo, ent: SceneEntity) => void;
+  onPortalTransition?: (targetSceneId: string, targetSpawnName: string) => void;
+  onWin?: (message: string) => void;
+}
+
+export interface Three3DMountOptions {
+  spawnName?: string;
+  carryState?: { score?: number; hp?: number; maxHp?: number; defeatedEnemies?: number };
+  assetPrefix?: string;
+  attackBonus?: number;
 }
 
 export class Three3DRuntimeController {
   private cleanupFn: (() => void) | null = null;
+  private readonly audio = new RuntimeAudioManager();
+  private attackBonus = 0;
   private mountGeneration = 0;
   private paused = false;
   private restartRequested = false;
@@ -42,10 +59,35 @@ export class Three3DRuntimeController {
     jump: false,
     sprint: false,
     interact: false,
+    attack: false,
   };
 
   setVirtualInput(key: keyof Virtual3DInput, pressed: boolean): void {
     this.virtualInput[key] = pressed;
+  }
+
+  setAttackBonus(bonus: number): void {
+    this.attackBonus = Math.max(0, bonus);
+  }
+
+  setMuted(muted: boolean): void {
+    this.audio.setMuted(muted);
+  }
+
+  toggleMute(): boolean {
+    return this.audio.toggleMute();
+  }
+
+  playBgm(url: string, volume = 0.35, loop = true): void {
+    this.audio.playBgm(url, volume, loop);
+  }
+
+  playSfx(url: string, volume = 0.45): void {
+    this.audio.playSfx(url, volume);
+  }
+
+  getAudioState(): RuntimeAudioDebugState {
+    return this.audio.getDebugState();
   }
 
   setPaused(next: boolean): void {
@@ -67,13 +109,29 @@ export class Three3DRuntimeController {
     void this.mount(parent, sourceScene, callbacks);
   }
 
-  async mount(parent: HTMLElement, sourceScene: SceneDefinition, callbacks: Three3DCallbacks): Promise<void> {
+  async mount(
+    parent: HTMLElement,
+    sourceScene: SceneDefinition,
+    callbacks: Three3DCallbacks,
+    options?: Three3DMountOptions
+  ): Promise<void> {
     this.destroy();
     const myGen = ++this.mountGeneration;
     this.paused = false;
     this.restartRequested = false;
 
     const sceneSnapshot: SceneDefinition = structuredClone(sourceScene);
+    const assetPrefix = options?.assetPrefix ?? '';
+    if (typeof options?.attackBonus === 'number') {
+      this.attackBonus = Math.max(0, options.attackBonus);
+    }
+    if (sceneSnapshot.audio?.bgmUrl) {
+      this.audio.playBgm(
+        sceneSnapshot.audio.bgmUrl,
+        sceneSnapshot.audio.bgmVolume ?? 0.35,
+        sceneSnapshot.audio.bgmLoop ?? true
+      );
+    }
     let disposed = false;
 
     try {
@@ -169,6 +227,8 @@ export class Three3DRuntimeController {
       const dynamicBodies: Array<{ body: RAPIER.RigidBody; mesh: THREE.Object3D }> = [];
       const collectibles: Array<{ entity: SceneEntity; mesh: THREE.Object3D; active: boolean }> = [];
       const interactables: Array<{ entity: SceneEntity; mesh: THREE.Object3D; hits: number; active: boolean }> = [];
+      const enemies3d: Array<{ entity: SceneEntity; mesh: THREE.Object3D; hp: number; maxHp: number; isBoss: boolean; active: boolean }> = [];
+      const npcs3d: Array<{ entity: SceneEntity; mesh: THREE.Object3D; info: NearbyNpc3DInfo; interactRange: number }> = [];
       const winZones: Array<{ entity: SceneEntity; mesh: THREE.Object3D }> = [];
       const portals: Array<{ entity: SceneEntity; mesh: THREE.Object3D }> = [];
 
@@ -274,6 +334,27 @@ export class Three3DRuntimeController {
 
         if (ent.components.collectible) collectibles.push({ entity: ent, mesh: holder, active: true });
         if (ent.components.interactable3d) interactables.push({ entity: ent, mesh: holder, hits: 0, active: true });
+        if (ent.kind === 'enemy' || ent.components.combat?.role === 'enemy' || ent.components.combat?.role === 'boss') {
+          const isBoss = Boolean(ent.components.combat?.isBoss || ent.components.combat?.role === 'boss');
+          const maxHp = Math.max(1, ent.components.health?.max ?? (isBoss ? 8 : 3));
+          enemies3d.push({ entity: ent, mesh: holder, hp: maxHp, maxHp, isBoss, active: true });
+        }
+        if (ent.kind === 'npc' || ent.components.npcDialogue) {
+          const nd = ent.components.npcDialogue;
+          npcs3d.push({
+            entity: ent,
+            mesh: holder,
+            info: {
+              entityId: ent.id,
+              speakerNameTh: nd?.speakerNameTh || ent.name,
+              role: nd?.role || 'villager',
+              linesTh: nd?.linesTh?.length ? nd.linesTh : ['สวัสดีนักผจญภัย!'],
+              questId: nd?.questId ?? null,
+              openShop: Boolean(nd?.openShop),
+            },
+            interactRange: nd?.interactRange ?? 4.0,
+          });
+        }
         if (ent.components.winCondition) winZones.push({ entity: ent, mesh: holder });
         if (ent.components.sceneTransition) portals.push({ entity: ent, mesh: holder });
       }
@@ -281,6 +362,8 @@ export class Three3DRuntimeController {
       const pressedKeys = new Set<string>();
       let yaw = 0;
       let interactCooldown = 0;
+      let attackCooldown = 0;
+      let portalTriggered = false;
 
       const onKeyDown = (e: KeyboardEvent) => {
         const code = e.code;
@@ -337,6 +420,7 @@ export class Three3DRuntimeController {
           rendererName,
           state: runState,
           playerPos: pPos ? { x: Number(pPos.x.toFixed(2)), y: Number(pPos.y.toFixed(2)), z: Number(pPos.z.toFixed(2)) } : null,
+          audioState: this.audio.getDebugState(),
         };
         (window as unknown as { __POP_RUNTIME_3D__?: Telemetry3DRuntime }).__POP_RUNTIME_3D__ = telemetry;
         callbacks.onTelemetry(telemetry);
@@ -432,8 +516,67 @@ export class Three3DRuntimeController {
                 c.active = false;
                 c.mesh.visible = false;
                 runState = apply3DCollectible(runState, c.entity.components.collectible!);
+                this.audio.playEventSfx(sceneSnapshot.audio, 'coin', assetPrefix);
+                callbacks.onCollect?.(c.entity);
                 emit(dtMs);
               }
+            }
+
+            // 3D Attack Combat
+            attackCooldown = Math.max(0, attackCooldown - dtSec);
+            const atkPressed = pressedKeys.has('KeyJ') || pressedKeys.has('KeyF') || this.virtualInput.attack;
+            if (atkPressed && attackCooldown <= 0) {
+              const pCombat = playerEntity.components.combat;
+              attackCooldown = (pCombat?.attackCooldownMs ?? 380) / 1000;
+              const range = pCombat?.attackRange ? Math.max(3.5, Math.min(12, pCombat.attackRange)) : 4.2;
+              const dmg = Math.max(1, (pCombat?.attackDamage ?? 2) + this.attackBonus);
+              this.audio.playEventSfx(sceneSnapshot.audio, 'attack', assetPrefix);
+              for (const en of enemies3d) {
+                if (!en.active) continue;
+                const dist = Math.hypot(updatedPos.x - en.mesh.position.x, updatedPos.z - en.mesh.position.z);
+                if (dist > range) continue;
+                en.hp = Math.max(0, en.hp - dmg);
+                if (en.isBoss) runState = { ...runState, bossHp: en.hp };
+                if (en.hp <= 0) {
+                  en.active = false;
+                  en.mesh.visible = false;
+                  runState = {
+                    ...runState,
+                    score: runState.score + (en.entity.components.combat?.dropPoints ?? (en.isBoss ? 150 : 25)),
+                    defeatedEnemies: runState.defeatedEnemies + 1,
+                    bossHp: en.isBoss ? 0 : runState.bossHp,
+                  };
+                  this.audio.playEventSfx(sceneSnapshot.audio, en.isBoss ? 'boss_defeat' : 'enemy_defeat', assetPrefix);
+                  callbacks.onEnemyDefeat?.(en.entity, en.isBoss);
+                  if (en.entity.components.combat?.winOnDefeat) {
+                    const winMsg = en.entity.components.combat.winMessageTh || `ปราบ ${en.entity.name} สำเร็จ!`;
+                    runState = { ...runState, status: 'won', endMessage: winMsg };
+                    this.audio.playEventSfx(sceneSnapshot.audio, 'win', assetPrefix);
+                    callbacks.onWin?.(winMsg);
+                  }
+                }
+                emit(dtMs);
+              }
+            }
+
+            // NPC Proximity & Dialogue (3D)
+            let closestNpc: (typeof npcs3d)[number] | null = null;
+            let closestNpcDist = Infinity;
+            for (const npc of npcs3d) {
+              const d = Math.hypot(updatedPos.x - npc.mesh.position.x, updatedPos.z - npc.mesh.position.z);
+              if (d <= npc.interactRange && d < closestNpcDist) {
+                closestNpcDist = d;
+                closestNpc = npc;
+              }
+            }
+            if ((closestNpc?.info.entityId ?? null) !== (runState.nearbyNpc?.entityId ?? null)) {
+              runState = { ...runState, nearbyNpc: closestNpc ? closestNpc.info : null };
+              emit(dtMs);
+            }
+            if (closestNpc && act && interactCooldown <= 0) {
+              interactCooldown = 0.35;
+              this.audio.playEventSfx(sceneSnapshot.audio, 'npc', assetPrefix);
+              callbacks.onNpcInteract?.(closestNpc.info, closestNpc.entity);
             }
 
             // Interactables / Mining
@@ -476,15 +619,22 @@ export class Three3DRuntimeController {
 
             // Scene Transition Portals
             for (const portal of portals) {
+              if (portalTriggered) break;
               const dist = Math.hypot(updatedPos.x - portal.mesh.position.x, updatedPos.z - portal.mesh.position.z);
               if (dist < 2.4 && portal.entity.components.sceneTransition) {
+                portalTriggered = true;
                 const st = portal.entity.components.sceneTransition;
-                runState = {
-                  ...runState,
-                  status: 'won',
-                  endMessage: `${st.triggerLabelTh} (ไปยังฉาก ${st.targetSceneId})`,
-                };
-                emit(dtMs);
+                this.audio.playEventSfx(sceneSnapshot.audio, 'portal', assetPrefix);
+                if (callbacks.onPortalTransition) {
+                  callbacks.onPortalTransition(st.targetSceneId, st.targetSpawnName || 'Player_Spawn');
+                } else {
+                  runState = {
+                    ...runState,
+                    status: 'won',
+                    endMessage: `${st.triggerLabelTh} (ไปยังฉาก ${st.targetSceneId})`,
+                  };
+                  emit(dtMs);
+                }
               }
             }
           }
@@ -549,6 +699,7 @@ export class Three3DRuntimeController {
 
   destroy(): void {
     this.mountGeneration += 1;
+    this.audio.stopBgm();
     if (this.cleanupFn) {
       this.cleanupFn();
       this.cleanupFn = null;

@@ -1,6 +1,6 @@
 {
   "name": "pop-ai-game-studio",
-  "version": "1.2.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Local-first 2D, 2.5D and 3D game creation studio with MCP integration and image-to-world tools",
   "type": "module",
@@ -10,7 +10,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build:web": "vite build",
     "build:standalone3d": "vite build --config vite.standalone3d.config.ts",
-    "build": "npm run build:server && npm run build:web && npm run build:standalone3d",
+    "build": "npm run build:server && npm run build:web && npm run build:standalone2d && npm run build:standalone3d",
     "start": "node --no-warnings=ExperimentalWarning dist-server/server/index.js",
     "test": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-foundation-unit.mjs",
     "test:v11": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v11-gateway-unit.mjs",
@@ -28,7 +28,13 @@
     "verify:v09": "node --no-warnings=ExperimentalWarning scripts/verify-v09-e2e.mjs",
     "verify:rc": "node --no-warnings=ExperimentalWarning scripts/verify-v10-rc-audit.mjs",
     "soak:2d": "node --no-warnings=ExperimentalWarning scripts/soak-test-2d.mjs",
-    "soak:3d": "node --no-warnings=ExperimentalWarning scripts/soak-test-3d.mjs"
+    "soak:3d": "node --no-warnings=ExperimentalWarning scripts/soak-test-3d.mjs",
+    "build:standalone2d": "vite build --config vite.standalone2d.config.ts",
+    "test:v131": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v131-parity-unit.mjs",
+    "verify:v131-dims": "node --no-warnings=ExperimentalWarning scripts/verify-v131-all-dimensions.mjs",
+    "verify:v131-eldoria": "node --no-warnings=ExperimentalWarning scripts/verify-v131-eldoria-mcp.mjs",
+    "verify:v13": "node --no-warnings=ExperimentalWarning scripts/verify-v13-release.mjs",
+    "verify:v13-mcp64": "node --no-warnings=ExperimentalWarning scripts/verify-v13-all-64-mcp.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

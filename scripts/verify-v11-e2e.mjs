@@ -12,6 +12,7 @@ const rootDir = process.cwd();
 const e2eDataDir = path.join(rootDir, 'test-results', 'e2e-v11-data');
 const screenshotDir = path.join(rootDir, 'data', 'screenshots', 'v11');
 const artifactDir = path.join(rootDir, 'test-results', 'artifacts');
+fs.mkdirSync(artifactDir, { recursive: true });
 
 fs.rmSync(e2eDataDir, { recursive: true, force: true });
 fs.mkdirSync(e2eDataDir, { recursive: true });

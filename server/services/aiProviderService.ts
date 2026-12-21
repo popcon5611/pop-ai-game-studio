@@ -38,6 +38,47 @@ const ANTHROPIC_DEFAULT_MODELS = [
   'claude-3-5-haiku-latest',
 ];
 
+export const SAFE_AI_TOOL_ALLOWLIST = new Set([
+  'world_generate',
+  'entity_add',
+  'module_install',
+  'module_manage_content',
+  'logic_rule_create',
+  'ui_widget_add',
+  'image_world_edit',
+]);
+
+export interface AiToolCallProposal {
+  toolName: string;
+  args: Record<string, unknown>;
+  reasonTh: string;
+}
+
+export function extractToolCallProposal(text: string): AiToolCallProposal | null {
+  const blocks = [...text.matchAll(/```json\s*([\s\S]*?)```/gi)].map((m) => m[1]?.trim() || '');
+  for (const raw of blocks) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (
+        typeof parsed.toolName === 'string' &&
+        SAFE_AI_TOOL_ALLOWLIST.has(parsed.toolName) &&
+        parsed.args &&
+        typeof parsed.args === 'object' &&
+        !Array.isArray(parsed.args)
+      ) {
+        return {
+          toolName: parsed.toolName,
+          args: parsed.args as Record<string, unknown>,
+          reasonTh: typeof parsed.reasonTh === 'string' ? parsed.reasonTh.slice(0, 200) : 'AI เสนอเรียกใช้เครื่องมือนี้',
+        };
+      }
+    } catch {
+      // ignore non-matching json block
+    }
+  }
+  return null;
+}
+
 function extractJsonProposalBlock(text: string): string | null {
   const fenced = text.match(/```json\s*([\s\S]*?)```/i);
   if (fenced && fenced[1]) return fenced[1].trim();
@@ -445,6 +486,174 @@ export class AiProviderService {
           createdAt: nowAsst,
         },
         proposalPreview,
+      };
+    } catch (err) {
+      const safeErr = this.secretStore.redactSecrets(err instanceof Error ? err.message : String(err));
+      if (controller.signal.aborted) {
+        throw new HttpError(408, `ยกเลิกหรือหมดเวลาคำขอ AI (${String(controller.signal.reason || 'aborted')})`);
+      }
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(502, `AI Provider ตอบกลับไม่สำเร็จ: ${safeErr}`);
+    } finally {
+      clearTimeout(timeoutHandle);
+      this.activeControllers.delete(safeProjectId);
+    }
+  }
+
+  async streamChat(
+    input: {
+      projectId: string;
+      providerId: string;
+      model?: string;
+      message: string;
+      includeProjectContext?: boolean;
+      selectedEntityId?: string | null;
+      imageBase64?: string | null;
+    },
+    onDelta: (chunk: string) => void
+  ): Promise<{
+    userMessage: AiChatMessage;
+    assistantMessage: AiChatMessage;
+    proposalPreview: ReturnType<typeof previewAiProposal> | null;
+    proposedToolCall: AiToolCallProposal | null;
+  }> {
+    const safeProjectId = assertSafeId(input.projectId, 'proj_');
+    const project = this.projectService.openProject(safeProjectId);
+    const provider = this.getProvider(input.providerId);
+    this.assertProviderAllowed(provider);
+
+    const model = (input.model?.trim() || provider.model).slice(0, 120);
+    if (!model) throw new HttpError(400, 'กรุณาระบุชื่อโมเดล');
+
+    const userText = input.message.trim();
+    if (!userText) throw new HttpError(400, 'กรุณาพิมพ์ข้อความคำสั่ง');
+
+    this.cancelActiveChat(safeProjectId);
+    const controller = new AbortController();
+    this.activeControllers.set(safeProjectId, controller);
+    const timeoutHandle = setTimeout(() => controller.abort('Request timeout'), provider.timeoutMs);
+
+    const attachments: AiChatMessage['attachments'] = [];
+    let contextBlock = '';
+    if (input.includeProjectContext !== false) {
+      const activeScene = project.scenes.find((s) => s.id === project.activeSceneId);
+      contextBlock = [
+        `[Studio Context] Project="${project.name}" (${project.dimension}, Genre=${project.genre})`,
+        `ActiveScene="${activeScene?.name ?? 'Main'}" (${activeScene?.entities.length ?? 0} entities)`,
+        'Reply concisely in Thai. If proposing a safe Studio tool call, output a ```json block with {"toolName":"<allowed>","args":{...},"reasonTh":"..."} (allowed: world_generate, entity_add, module_install, module_manage_content, logic_rule_create, ui_widget_add, image_world_edit). NEVER output shell commands or JS.',
+      ].join('\n');
+      attachments.push({ kind: 'scene', label: activeScene?.name ?? 'Scene', summary: `${activeScene?.entities.length ?? 0} วัตถุ` });
+    }
+
+    const userMsgId = `msg_${crypto.randomBytes(6).toString('hex')}`;
+    const nowUser = new Date().toISOString();
+    this.studioDb.db
+      .prepare(
+        `INSERT INTO ai_chat_messages (id, project_id, role, content, provider_id, model, proposal_json, attachments_json, created_at)
+         VALUES (?, ?, 'user', ?, ?, ?, NULL, ?, ?)`
+      )
+      .run(userMsgId, safeProjectId, userText, provider.id, model, JSON.stringify(attachments), nowUser);
+
+    let fullText = '';
+    let promptTokens = 0;
+    let completionTokens = 0;
+
+    try {
+      if (provider.kind === 'ollama') {
+        const res = await fetch(`${provider.endpoint}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            stream: true,
+            options: { temperature: provider.temperature, num_ctx: provider.contextLimit, num_predict: provider.outputLimit },
+            messages: [...(contextBlock ? [{ role: 'system', content: contextBlock }] : []), { role: 'user', content: userText }],
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new HttpError(res.status === 404 ? 404 : 502, `Ollama HTTP ${res.status}`);
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              const obj = JSON.parse(trimmed) as { message?: { content?: string }; prompt_eval_count?: number; eval_count?: number };
+              if (obj.message?.content) {
+                fullText += obj.message.content;
+                onDelta(obj.message.content);
+              }
+              if (typeof obj.prompt_eval_count === 'number') promptTokens = obj.prompt_eval_count;
+              if (typeof obj.eval_count === 'number') completionTokens = obj.eval_count;
+            } catch {
+              // skip partial NDJSON line
+            }
+          }
+        }
+      } else {
+        const reply = await this.invokeProviderAdapter(provider, model, contextBlock, userText, input.imageBase64 ?? null, controller.signal);
+        fullText = reply.text;
+        promptTokens = reply.promptTokens;
+        completionTokens = reply.completionTokens;
+        if (fullText) onDelta(fullText);
+      }
+
+      const rawProposal = extractJsonProposalBlock(fullText);
+      const proposalPreview = rawProposal ? previewAiProposal(project, rawProposal) : null;
+      const validProposalJson = proposalPreview?.ok ? rawProposal : null;
+      const proposedToolCall = extractToolCallProposal(fullText);
+
+      const assistantMsgId = `msg_${crypto.randomBytes(6).toString('hex')}`;
+      const nowAsst = new Date().toISOString();
+      this.studioDb.db
+        .prepare(
+          `INSERT INTO ai_chat_messages (id, project_id, role, content, provider_id, model, proposal_json, attachments_json, created_at)
+           VALUES (?, ?, 'assistant', ?, ?, ?, ?, '[]', ?)`
+        )
+        .run(assistantMsgId, safeProjectId, fullText, provider.id, model, validProposalJson, nowAsst);
+
+      const isLocal = LOCAL_KINDS.has(provider.kind);
+      this.studioDb.db
+        .prepare(
+          `INSERT INTO ai_usage_ledger (provider_id, model, prompt_tokens, completion_tokens, estimated_usd, cost_status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(provider.id, model, promptTokens, completionTokens, 0, isLocal ? 'free_local' : 'unknown', nowAsst);
+
+      return {
+        userMessage: {
+          id: userMsgId,
+          projectId: safeProjectId,
+          role: 'user',
+          content: userText,
+          providerId: provider.id,
+          model,
+          proposalJson: null,
+          attachments,
+          createdAt: nowUser,
+        },
+        assistantMessage: {
+          id: assistantMsgId,
+          projectId: safeProjectId,
+          role: 'assistant',
+          content: fullText,
+          providerId: provider.id,
+          model,
+          proposalJson: validProposalJson,
+          attachments: [],
+          createdAt: nowAsst,
+        },
+        proposalPreview,
+        proposedToolCall,
       };
     } catch (err) {
       const safeErr = this.secretStore.redactSecrets(err instanceof Error ? err.message : String(err));

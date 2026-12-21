@@ -361,6 +361,39 @@ export function analyzeRgbaImageGrid(
     }
   }
 
+  // 3x3 majority-filter smoothing to remove single-cell shadow/noise speckles (preserves interactive items)
+  const smoothed = [...classes];
+  for (let r = 1; r < rows - 1; r++) {
+    for (let c = 1; c < cols - 1; c++) {
+      const idx = r * cols + c;
+      if (classes[idx] === 'interactive') continue;
+      const tally = new Map<SemanticCellClass, number>();
+      let bestCls = classes[idx];
+      let bestCount = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const nc = classes[(r + dr) * cols + (c + dc)];
+          if (nc === 'interactive') continue;
+          const cnt = (tally.get(nc) ?? 0) + 1;
+          tally.set(nc, cnt);
+          if (cnt > bestCount) {
+            bestCount = cnt;
+            bestCls = nc;
+          }
+        }
+      }
+      if (bestCount >= 5 && bestCls !== classes[idx]) {
+        smoothed[idx] = bestCls;
+      }
+    }
+  }
+  for (let i = 0; i < total; i++) {
+    classes[i] = smoothed[i];
+    walkable[i] = isWalkableClass(smoothed[i]);
+  }
+  for (const k of Object.keys(classCounts) as SemanticCellClass[]) classCounts[k] = 0;
+  for (const cls of classes) classCounts[cls]++;
+
   // Ensure at least a playable open corridor if image was overwhelmingly dark/solid
   let walkableCount = walkable.filter(Boolean).length;
   if (walkableCount < Math.max(8, Math.floor(total * 0.15))) {

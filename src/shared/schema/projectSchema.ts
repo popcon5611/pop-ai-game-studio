@@ -225,6 +225,32 @@ export const EntityComponentsSchema = z.object({
       triggerLabelTh: z.string().max(120).default('เข้าประตูสู่ฉากถัดไป'),
     })
     .optional(),
+  combat: z
+    .object({
+      role: z.enum(['player', 'enemy', 'boss']).default('enemy'),
+      attackDamage: z.number().int().min(1).default(1),
+      attackRange: z.number().positive().default(78),
+      attackCooldownMs: z.number().int().min(100).default(380),
+      isBoss: z.boolean().default(false),
+      bossTitleTh: z.string().max(120).optional(),
+      dropItemId: z.string().max(80).optional(),
+      dropPoints: z.number().int().min(0).default(25),
+      dropGold: z.number().int().min(0).default(15),
+      winOnDefeat: z.boolean().default(false),
+      winMessageTh: z.string().max(200).optional(),
+    })
+    .optional(),
+  npcDialogue: z
+    .object({
+      npcId: z.string().max(80).optional(),
+      speakerNameTh: z.string().min(1).max(120).default('ชาวบ้าน'),
+      role: z.enum(['villager', 'merchant', 'quest_giver', 'trainer']).default('villager'),
+      linesTh: z.array(z.string().max(300)).min(1).default(['สวัสดีนักผจญภัย!']),
+      questId: z.string().max(80).nullable().optional(),
+      openShop: z.boolean().default(false),
+      interactRange: z.number().positive().default(92),
+    })
+    .optional(),
 });
 export type EntityComponents = z.infer<typeof EntityComponentsSchema>;
 
@@ -268,7 +294,7 @@ export const Tilemap2DSchema = z
   .superRefine((tm, ctx) => {
     if (tm.tiles.length > 0 && tm.tiles.length !== tm.cols * tm.rows) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['tiles'],
         message: `จำนวนช่อง Tile (${tm.tiles.length}) ไม่ตรงกับ ${tm.cols}x${tm.rows}`,
       });
@@ -289,7 +315,7 @@ export const Terrain3DSchema = z
     const expected = (t.segments + 1) * (t.segments + 1);
     if (t.heights.length > 0 && t.heights.length !== expected) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['heights'],
         message: `จำนวนจุดความสูง (${t.heights.length}) ไม่ตรงกับ (${t.segments}+1)^2 = ${expected}`,
       });
@@ -344,6 +370,15 @@ export function wouldCreateParentCycle(
   return false;
 }
 
+export const SceneAudioSchema = z.object({
+  bgmUrl: z.string().max(260).optional(),
+  bgmAssetId: z.string().max(80).optional(),
+  bgmVolume: z.number().min(0).max(1).default(0.35),
+  bgmLoop: z.boolean().default(true),
+  sfxMap: z.record(z.string(), z.string().max(260)).default({}),
+});
+export type SceneAudio = z.infer<typeof SceneAudioSchema>;
+
 export const SceneDefinitionSchema = z.object({
   id: z.string().regex(STABLE_ID_REGEX),
   name: z.string().min(1).max(120),
@@ -361,12 +396,13 @@ export const SceneDefinitionSchema = z.object({
   tilemap2d: Tilemap2DSchema.optional(),
   terrain3d: Terrain3DSchema.optional(),
   worldAtmosphere: WorldAtmosphereSchema.optional(),
+  audio: SceneAudioSchema.optional(),
   entities: z.array(SceneEntitySchema).default([]),
 }).superRefine((scene, ctx) => {
   for (const ent of scene.entities) {
     if (ent.parentId && wouldCreateParentCycle(scene.entities, ent.id, ent.parentId)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['entities'],
         message: `ตรวจพบ Parent-Child วนลูปที่วัตถุ ${ent.name}`,
       });
@@ -492,6 +528,9 @@ export const LogicEventTypeSchema = z.enum([
   'on_timer',
   'on_button_click',
   'on_hp_zero',
+  'on_enemy_defeat',
+  'on_boss_defeat',
+  'on_npc_talk',
   'on_custom',
 ]);
 export type LogicEventType = z.infer<typeof LogicEventTypeSchema>;
@@ -515,6 +554,8 @@ export const LogicActionTypeSchema = z.enum([
   'win_game',
   'lose_game',
   'change_scene',
+  'play_sfx',
+  'play_bgm',
   'trigger_event',
 ]);
 export type LogicActionType = z.infer<typeof LogicActionTypeSchema>;
@@ -560,7 +601,7 @@ export const UiWidgetSchema = z.object({
   heightPx: z.number().int().min(24).max(300).default(38),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#F8FAFC'),
   bgColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#121629'),
-  bindingKey: z.enum(['', 'hp', 'score', 'gold', 'level']).default(''),
+  bindingKey: z.enum(['', 'hp', 'score', 'gold', 'level', 'scene', 'enemies']).default(''),
   onClickEventTag: z.string().max(60).default(''),
   visible: z.boolean().default(true),
 });
@@ -847,6 +888,41 @@ export const STARTER_TEMPLATES: ProjectTemplateInfo[] = [
     thumbnailColor: '#14B8A6',
     defaultPlatforms: ['web'],
     recommendedV04: true,
+  },
+  {
+    id: 'tpl_v13_sky_runner_2d',
+    nameTh: '2D ตัวอย่าง V1.3 — Sky Ruins Runner',
+    nameEn: '2D Sample V1.3 — Sky Ruins Runner',
+    descriptionTh: 'เกมวิ่งกระโดดบนซากวิหารลอยฟ้า 2D เก็บคริสตัล หลบหนามและสไลม์ มีเสียงเอฟเฟกต์ CC0 และธงเส้นชัย',
+    descriptionEn: 'Side-scrolling 2D sky ruins platformer with coins, slime patrol, spikes, CC0 SFX & goal flag.',
+    defaultDimension: '2D',
+    genre: 'Platformer 2D',
+    thumbnailColor: '#38BDF8',
+    defaultPlatforms: ['web'],
+    recommendedV02: true,
+  },
+  {
+    id: 'tpl_v13_lantern_town_25d',
+    nameTh: '2.5D ตัวอย่าง V1.3 — Lantern Town Quest',
+    nameEn: '2.5D Sample V1.3 — Lantern Town Quest',
+    descriptionTh: 'เมืองโคมไฟ 2.5D มุมมอง Isometric พร้อมตารางเพชร Y-Sorting เดินหน้า-หลังบ้านและต้นไม้ได้จริง',
+    descriptionEn: '2.5D Isometric town quest with diamond grid, Y-sorted buildings/trees & footprint colliders.',
+    defaultDimension: '2.5D',
+    genre: 'Isometric Quest 2.5D',
+    thumbnailColor: '#F59E0B',
+    defaultPlatforms: ['web'],
+  },
+  {
+    id: 'tpl_v13_crystal_citadel_3d',
+    nameTh: '3D ตัวอย่าง V1.3 — Crystal Citadel',
+    nameEn: '3D Sample V1.3 — Crystal Citadel',
+    descriptionTh: 'ป้อมคริสตัล 3D พร้อมภูมิประเทศ Heightmap บ้าน ตลาด บ่อน้ำ โคมไฟ ต้นสน คริสตัล และประตูชัยชนะ',
+    descriptionEn: '3D terrain citadel with cottages, market stall, well, lanterns, pines, crystals & victory portal.',
+    defaultDimension: '3D',
+    genre: 'Adventure 3D',
+    thumbnailColor: '#C084FC',
+    defaultPlatforms: ['web'],
+    recommendedV03: true,
   },
   {
     id: 'tpl_empty_2d',
@@ -2238,10 +2314,568 @@ function build3DModularWorldScene(sceneId: string): SceneDefinition {
   };
 }
 
+function buildV13SkyRunner2DScene(sceneId: string): SceneDefinition {
+  const grpEnv = makeStableId('grp');
+  const grpActors = makeStableId('grp');
+  const grpItems = makeStableId('grp');
+
+  const entities: SceneEntity[] = [
+    makeEntity({
+      name: 'Sky_Ruins_BG',
+      kind: 'background',
+      tag: 'Background',
+      color: '#0F172A',
+      position: { x: 800, y: 360, z: 0 },
+      width: 1600,
+      height: 720,
+      zIndex: 0,
+      locked: true,
+      groupId: grpEnv,
+      components: {
+        spriteRenderer: {
+          assetId: 'ast_builtin_crystal_sky',
+          textureUrl: '/builtin-assets/crystal_sky_bg.png',
+          tint: '#E0F2FE',
+          opacity: 1,
+          flipX: false,
+          flipY: false,
+          tileRepeat: false,
+          isSpriteSheet: false,
+          frameRate: 8,
+        },
+      },
+    }),
+    makeEntity({
+      name: 'Ruin_Ground_Start',
+      kind: 'tile',
+      tag: 'Ground',
+      color: '#0EA5E9',
+      position: { x: 260, y: 656, z: 0 },
+      width: 520,
+      height: 128,
+      zIndex: 5,
+      groupId: grpEnv,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_crystal_ground', textureUrl: '/builtin-assets/crystal_ground_tile.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: true, isSpriteSheet: false, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: false },
+        physicsBody: { bodyType: 'static', useGravity: false, bounce: 0, drag: 0, collideWorldBounds: true, patrolDistance: 0, patrolSpeed: 0 },
+      },
+    }),
+    makeEntity({
+      name: 'Ruin_Ground_End',
+      kind: 'tile',
+      tag: 'Ground',
+      color: '#0EA5E9',
+      position: { x: 1320, y: 656, z: 0 },
+      width: 560,
+      height: 128,
+      zIndex: 5,
+      groupId: grpEnv,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_crystal_ground', textureUrl: '/builtin-assets/crystal_ground_tile.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: true, isSpriteSheet: false, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: false },
+        physicsBody: { bodyType: 'static', useGravity: false, bounce: 0, drag: 0, collideWorldBounds: true, patrolDistance: 0, patrolSpeed: 0 },
+      },
+    }),
+    ...[
+      { name: 'Sky_Step_1', x: 640, y: 540, w: 180 },
+      { name: 'Sky_Step_2', x: 860, y: 450, w: 180 },
+      { name: 'Sky_Step_3', x: 1080, y: 520, w: 170 },
+    ].map((p) =>
+      makeEntity({
+        name: p.name,
+        kind: 'platform',
+        tag: 'Platform',
+        color: '#38BDF8',
+        position: { x: p.x, y: p.y, z: 0 },
+        width: p.w,
+        height: 40,
+        zIndex: 6,
+        groupId: grpEnv,
+        components: {
+          spriteRenderer: { assetId: 'ast_builtin_crystal_platform', textureUrl: '/builtin-assets/crystal_platform.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: true, isSpriteSheet: false, frameRate: 8 },
+          collider: { shape: 'box', isTrigger: false },
+          physicsBody: { bodyType: 'static', useGravity: false, bounce: 0, drag: 0, collideWorldBounds: true, patrolDistance: 0, patrolSpeed: 0 },
+        },
+      }),
+    ),
+    makeEntity({
+      name: 'Sky_Spawn_Pad',
+      kind: 'spawn_point',
+      tag: 'Spawn',
+      color: '#22D3EE',
+      position: { x: 120, y: 576, z: 0 },
+      width: 64,
+      height: 24,
+      zIndex: 7,
+      groupId: grpActors,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_crystal_spawn', textureUrl: '/builtin-assets/crystal_spawn_pad.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: false, frameRate: 8 },
+      },
+    }),
+    makeEntity({
+      name: 'Sky_Runner_Hero',
+      kind: 'player',
+      tag: 'Player',
+      color: '#22D3EE',
+      position: { x: 120, y: 520, z: 0 },
+      width: 52,
+      height: 60,
+      zIndex: 20,
+      groupId: grpActors,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_crystal_hero', textureUrl: '/builtin-assets/crystal_hero_sheet.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: true, frameWidth: 48, frameHeight: 48, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: false },
+        physicsBody: { bodyType: 'dynamic', useGravity: true, bounce: 0.05, drag: 100, collideWorldBounds: true, patrolDistance: 0, patrolSpeed: 0 },
+        playerController: { controlScheme: 'platformer_side', moveSpeed: 270, runMultiplier: 1.35, jumpForce: 540 },
+        cameraFollow: { enabled: true, lerp: 0.14 },
+        health: { current: 3, max: 3, invulnerableMs: 1000 },
+        score: { initialScore: 0, labelTh: 'คริสตัล' },
+      },
+    }),
+    makeEntity({
+      name: 'Slime_Guard',
+      kind: 'enemy',
+      tag: 'Enemy',
+      color: '#EF4444',
+      position: { x: 1220, y: 568, z: 0 },
+      width: 52,
+      height: 44,
+      zIndex: 18,
+      groupId: grpActors,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_crystal_slime', textureUrl: '/builtin-assets/crystal_slime_enemy.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: false, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: true },
+        physicsBody: { bodyType: 'kinematic', useGravity: false, bounce: 0, drag: 0, collideWorldBounds: true, patrolDistance: 120, patrolSpeed: 80 },
+        damage: { amount: 1, knockback: 240, respawnOnHit: false },
+      },
+    }),
+    makeEntity({
+      name: 'Spike_Trap_01',
+      kind: 'item',
+      tag: 'Hazard',
+      color: '#F43F5E',
+      position: { x: 380, y: 572, z: 0 },
+      width: 48,
+      height: 40,
+      zIndex: 12,
+      groupId: grpItems,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_crystal_spike', textureUrl: '/builtin-assets/crystal_spike.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: false, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: true },
+        damage: { amount: 1, knockback: 260, respawnOnHit: false },
+      },
+    }),
+    ...[
+      { x: 260, y: 540 },
+      { x: 640, y: 486 },
+      { x: 860, y: 396 },
+      { x: 1080, y: 466 },
+    ].map((pt, idx) =>
+      makeEntity({
+        name: `Sky_Gem_0${idx + 1}`,
+        kind: 'coin',
+        tag: 'Collectible',
+        color: '#22D3EE',
+        position: { x: pt.x, y: pt.y, z: 0 },
+        width: 40,
+        height: 40,
+        zIndex: 15,
+        groupId: grpItems,
+        components: {
+          spriteRenderer: { assetId: 'ast_builtin_crystal_gem', textureUrl: '/builtin-assets/crystal_gem_sheet.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: true, frameWidth: 32, frameHeight: 32, frameRate: 8 },
+          collider: { shape: 'box', isTrigger: true },
+          collectible: { points: 25, healAmount: 0, requiredForWin: false },
+        },
+      }),
+    ),
+    makeEntity({
+      name: 'Sky_Goal_Flag',
+      kind: 'trigger_zone',
+      tag: 'Goal',
+      color: '#22C55E',
+      position: { x: 1480, y: 540, z: 0 },
+      width: 68,
+      height: 104,
+      zIndex: 14,
+      groupId: grpItems,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_crystal_flag', textureUrl: '/builtin-assets/crystal_flag_goal.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: false, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: true },
+        winCondition: { rule: 'reach_trigger', targetScore: 50, winMessageTh: 'ยอดเยี่ยม! พิชิต Sky Ruins สำเร็จ' },
+      },
+    }),
+  ];
+
+  return {
+    id: sceneId,
+    name: 'Sky_Ruins_2D',
+    dimension: '2D',
+    ambientColor: '#1E293B',
+    backgroundColor: '#0F172A',
+    worldWidth: 1600,
+    worldHeight: 720,
+    gridSize: 32,
+    snapToGrid: true,
+    showGrid: true,
+    gravity: 980,
+    groups: [
+      { id: grpEnv, name: 'Environment', visible: true, locked: false, collapsed: false },
+      { id: grpActors, name: 'Actors', visible: true, locked: false, collapsed: false },
+      { id: grpItems, name: 'Items & Goal', visible: true, locked: false, collapsed: false },
+    ],
+    entities,
+  };
+}
+
+function buildV13LanternTown25DScene(sceneId: string): SceneDefinition {
+  const grpWorld = makeStableId('grp');
+  const grpProps = makeStableId('grp');
+  const grpActors = makeStableId('grp');
+  const grpItems = makeStableId('grp');
+
+  const entities: SceneEntity[] = [
+    makeEntity({
+      name: 'Lantern_Town_Ground',
+      kind: 'background',
+      tag: 'Background',
+      color: '#22C55E',
+      position: { x: 640, y: 400, z: 0 },
+      width: 1280,
+      height: 800,
+      zIndex: 0,
+      locked: true,
+      groupId: grpWorld,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_grass_bg', textureUrl: '/builtin-assets/fantasy_grass_bg.png', tint: '#D9F99D', opacity: 1, flipX: false, flipY: false, tileRepeat: true, isSpriteSheet: false, frameRate: 8 },
+      },
+    }),
+    makeEntity({
+      name: 'Town_Plaza_Path',
+      kind: 'tile',
+      tag: 'Environment',
+      color: '#A68D71',
+      position: { x: 640, y: 440, z: 0 },
+      width: 920,
+      height: 88,
+      zIndex: 2,
+      groupId: grpWorld,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_path_tile', textureUrl: '/builtin-assets/fantasy_path_tile.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: true, isSpriteSheet: false, frameRate: 8 },
+      },
+    }),
+    ...[
+      { name: 'Lantern_House_West', assetId: 'ast_builtin_house', url: '/builtin-assets/fantasy_house.png', x: 300, y: 310, w: 148, h: 148 },
+      { name: 'Lantern_House_East', assetId: 'ast_builtin_house', url: '/builtin-assets/fantasy_house.png', x: 960, y: 320, w: 148, h: 148 },
+      { name: 'Oak_Occluder_North', assetId: 'ast_builtin_tree', url: '/builtin-assets/fantasy_tree.png', x: 620, y: 250, w: 108, h: 124 },
+      { name: 'Oak_Occluder_South', assetId: 'ast_builtin_tree', url: '/builtin-assets/fantasy_tree.png', x: 420, y: 580, w: 108, h: 124 },
+      { name: 'Town_Boulder', assetId: 'ast_builtin_rock', url: '/builtin-assets/fantasy_rock.png', x: 820, y: 560, w: 72, h: 64 },
+    ].map((o) =>
+      makeEntity({
+        name: o.name,
+        kind: 'sprite',
+        tag: 'DepthOccluder',
+        color: '#F59E0B',
+        position: { x: o.x, y: o.y, z: 0 },
+        width: o.w,
+        height: o.h,
+        zIndex: 10,
+        groupId: grpProps,
+        properties: { ySort: true },
+        components: {
+          spriteRenderer: { assetId: o.assetId, textureUrl: o.url, tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: false, frameRate: 8 },
+          collider: { shape: 'box', isTrigger: false },
+          physicsBody: { bodyType: 'static', useGravity: false, bounce: 0, drag: 0, collideWorldBounds: true, patrolDistance: 0, patrolSpeed: 0 },
+        },
+      }),
+    ),
+    makeEntity({
+      name: 'Lantern_Hero_25D',
+      kind: 'player',
+      tag: 'Player',
+      color: '#22D3EE',
+      position: { x: 240, y: 460, z: 0 },
+      width: 52,
+      height: 60,
+      zIndex: 20,
+      groupId: grpActors,
+      properties: { ySort: true },
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_hero_sheet', textureUrl: '/builtin-assets/fantasy_hero_sheet.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: true, frameWidth: 48, frameHeight: 48, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: false },
+        physicsBody: { bodyType: 'dynamic', useGravity: false, bounce: 0, drag: 420, collideWorldBounds: true, patrolDistance: 0, patrolSpeed: 0 },
+        playerController: { controlScheme: 'topdown_4way', moveSpeed: 230, runMultiplier: 1.35, jumpForce: 0 },
+        cameraFollow: { enabled: true, lerp: 0.14 },
+        health: { current: 5, max: 5, invulnerableMs: 800 },
+        score: { initialScore: 0, labelTh: 'เหรียญ' },
+      },
+    }),
+    makeEntity({
+      name: 'Lantern_Elder_NPC',
+      kind: 'npc',
+      tag: 'NPC',
+      color: '#A855F7',
+      position: { x: 560, y: 420, z: 0 },
+      width: 52,
+      height: 60,
+      zIndex: 15,
+      groupId: grpActors,
+      properties: { ySort: true, dialogueTh: 'เดินอ้อมหน้า-หลังบ้านเพื่อเก็บเหรียญในเมืองโคมไฟนะ!' },
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_npc_elder', textureUrl: '/builtin-assets/fantasy_npc_elder.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: false, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: true },
+      },
+    }),
+    ...[
+      { x: 430, y: 430 },
+      { x: 650, y: 370 },
+      { x: 840, y: 440 },
+    ].map((pt, idx) =>
+      makeEntity({
+        name: `Lantern_Coin_0${idx + 1}`,
+        kind: 'coin',
+        tag: 'Collectible',
+        color: '#FACC15',
+        position: { x: pt.x, y: pt.y, z: 0 },
+        width: 36,
+        height: 36,
+        zIndex: 14,
+        groupId: grpItems,
+        components: {
+          spriteRenderer: { assetId: 'ast_builtin_coin_sheet', textureUrl: '/builtin-assets/fantasy_coin_sheet.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: true, frameWidth: 32, frameHeight: 32, frameRate: 8 },
+          collider: { shape: 'box', isTrigger: true },
+          collectible: { points: 20, healAmount: 0, requiredForWin: false },
+        },
+      }),
+    ),
+    makeEntity({
+      name: 'Lantern_Victory_Portal',
+      kind: 'trigger_zone',
+      tag: 'Goal',
+      color: '#22C55E',
+      position: { x: 1080, y: 440, z: 0 },
+      width: 72,
+      height: 80,
+      zIndex: 12,
+      groupId: grpItems,
+      components: {
+        spriteRenderer: { assetId: 'ast_builtin_portal', textureUrl: '/builtin-assets/fantasy_portal.png', tint: '#FFFFFF', opacity: 1, flipX: false, flipY: false, tileRepeat: false, isSpriteSheet: false, frameRate: 8 },
+        collider: { shape: 'box', isTrigger: true },
+        winCondition: { rule: 'reach_trigger', targetScore: 40, winMessageTh: 'ภารกิจเมืองโคมไฟ 2.5D สำเร็จ!' },
+      },
+    }),
+  ];
+
+  return {
+    id: sceneId,
+    name: 'Lantern_Town_25D',
+    dimension: '2.5D',
+    ambientColor: '#1E293B',
+    backgroundColor: '#0B1220',
+    worldWidth: 1280,
+    worldHeight: 800,
+    gridSize: 40,
+    snapToGrid: true,
+    showGrid: true,
+    gravity: 0,
+    groups: [
+      { id: grpWorld, name: 'Ground & Path', visible: true, locked: false, collapsed: false },
+      { id: grpProps, name: 'Y-Sort Occluders', visible: true, locked: false, collapsed: false },
+      { id: grpActors, name: 'Actors', visible: true, locked: false, collapsed: false },
+      { id: grpItems, name: 'Coins & Portal', visible: true, locked: false, collapsed: false },
+    ],
+    entities,
+  };
+}
+
+function buildV13CrystalCitadel3DScene(sceneId: string): SceneDefinition {
+  const segments = 24;
+  const side = segments + 1;
+  const heights: number[] = [];
+  for (let z = 0; z < side; z++) {
+    for (let x = 0; x < side; x++) {
+      const nx = (x / segments) * 2 - 1;
+      const nz = (z / segments) * 2 - 1;
+      const dist = Math.sqrt(nx * nx + nz * nz);
+      const ridge = dist > 0.52 ? Math.sin((dist - 0.52) * Math.PI) * 4.5 : 0;
+      heights.push(Number(ridge.toFixed(2)));
+    }
+  }
+  return {
+    id: sceneId,
+    name: 'Crystal_Citadel_3D',
+    dimension: '3D',
+    ambientColor: '#1E293B',
+    backgroundColor: '#0F172A',
+    worldWidth: 200,
+    worldHeight: 200,
+    gridSize: 2,
+    snapToGrid: true,
+    showGrid: true,
+    gravity: -9.81,
+    environment3d: {
+      skyColor: '#4C1D95',
+      horizonColor: '#A855F7',
+      fogEnabled: true,
+      fogColor: '#312E81',
+      fogNear: 28,
+      fogFar: 120,
+      ambientColor: '#E2E8F0',
+      ambientIntensity: 0.72,
+      sunColor: '#FDE68A',
+      sunIntensity: 1.45,
+      sunPosition: { x: 24, y: 38, z: 18 },
+      shadowsEnabled: true,
+      waterEnabled: false,
+      waterLevel: -0.35,
+    },
+    terrain3d: {
+      size: 64,
+      segments,
+      heights,
+      baseColor: '#1E3A5F',
+      peakColor: '#94A3B8',
+      seed: 1300,
+    },
+    worldAtmosphere: { timeOfDay: 'sunset', weather: 'clear', weatherIntensity: 0.25 },
+    groups: [],
+    entities: [
+      makeEntity({
+        name: 'Player_Hero_3D',
+        kind: 'player',
+        tag: 'Player',
+        color: '#22D3EE',
+        position: { x: 0, y: 1.2, z: 10 },
+        scale: { x: 1, y: 1, z: 1 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_hero_adventurer', modelUrl: '/builtin-models/hero_adventurer_3d.glb', castShadow: true, receiveShadow: false },
+          material3d: { color: '#22D3EE', metalness: 0.25, roughness: 0.55, emissive: '#000000', emissiveIntensity: 0, opacity: 1 },
+          collider3d: { shape: 'capsule', isTrigger: false, size: { x: 0.9, y: 1.8, z: 0.9 }, radius: 0.45, height: 1.8 },
+          rigidbody3d: { bodyType: 'dynamic', mass: 1, useGravity: true, friction: 0.5, restitution: 0.05, lockRotations: true },
+          characterController3d: { moveSpeed: 6.8, runMultiplier: 1.5, jumpForce: 7.5, cameraMode: 'third_person', interactRange: 3.5 },
+          health: { current: 5, max: 5, invulnerableMs: 1000 },
+          score: { initialScore: 0, labelTh: 'คริสตัล' },
+        },
+      }),
+      makeEntity({
+        name: 'Citadel_Cottage_W',
+        kind: 'prop',
+        tag: 'Building',
+        color: '#F59E0B',
+        position: { x: -8, y: 0, z: -2 },
+        scale: { x: 1.25, y: 1.25, z: 1.25 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_fantasy_cottage', modelUrl: '/builtin-models/fantasy_cottage.glb', castShadow: true, receiveShadow: true },
+          material3d: { color: '#F59E0B', metalness: 0.08, roughness: 0.78, emissive: '#000000', emissiveIntensity: 0, opacity: 1 },
+          collider3d: { shape: 'box', isTrigger: false, size: { x: 4.5, y: 3.8, z: 4.5 }, radius: 1, height: 1 },
+          rigidbody3d: { bodyType: 'static', mass: 1, useGravity: false, friction: 0.8, restitution: 0, lockRotations: true },
+        },
+      }),
+      makeEntity({
+        name: 'Citadel_Market_E',
+        kind: 'prop',
+        tag: 'Building',
+        color: '#FB7185',
+        position: { x: 8, y: 0, z: -1 },
+        scale: { x: 1.15, y: 1.15, z: 1.15 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_market_shop_stall', modelUrl: '/builtin-models/market_shop_stall.glb', castShadow: true, receiveShadow: true },
+          material3d: { color: '#FB7185', metalness: 0.1, roughness: 0.75, emissive: '#000000', emissiveIntensity: 0, opacity: 1 },
+          collider3d: { shape: 'box', isTrigger: false, size: { x: 3.6, y: 3.2, z: 2.8 }, radius: 1, height: 1 },
+          rigidbody3d: { bodyType: 'static', mass: 1, useGravity: false, friction: 0.8, restitution: 0, lockRotations: true },
+        },
+      }),
+      makeEntity({
+        name: 'Citadel_Well',
+        kind: 'prop',
+        tag: 'Props',
+        color: '#94A3B8',
+        position: { x: 0, y: 0, z: 1 },
+        scale: { x: 1.1, y: 1.1, z: 1.1 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_stone_well', modelUrl: '/builtin-models/stone_well_3d.glb', castShadow: true, receiveShadow: true },
+          material3d: { color: '#94A3B8', metalness: 0.1, roughness: 0.82, emissive: '#000000', emissiveIntensity: 0, opacity: 1 },
+          collider3d: { shape: 'box', isTrigger: false, size: { x: 2, y: 2, z: 2 }, radius: 1, height: 1 },
+          rigidbody3d: { bodyType: 'static', mass: 1, useGravity: false, friction: 0.8, restitution: 0, lockRotations: true },
+        },
+      }),
+      makeEntity({
+        name: 'Citadel_Lantern_W',
+        kind: 'prop',
+        tag: 'Light',
+        color: '#FDE047',
+        position: { x: -3.5, y: 0, z: 4 },
+        scale: { x: 1, y: 1, z: 1 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_street_lantern', modelUrl: '/builtin-models/street_lantern_3d.glb', castShadow: true, receiveShadow: false },
+          material3d: { color: '#FDE047', metalness: 0.2, roughness: 0.4, emissive: '#F59E0B', emissiveIntensity: 0.55, opacity: 1 },
+        },
+      }),
+      makeEntity({
+        name: 'Citadel_Pine_NE',
+        kind: 'prop',
+        tag: 'Nature',
+        color: '#16A34A',
+        position: { x: 11, y: 0, z: -9 },
+        scale: { x: 1.2, y: 1.2, z: 1.2 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_pine_tree', modelUrl: '/builtin-models/pine_tree_3d.glb', castShadow: true, receiveShadow: true },
+          material3d: { color: '#16A34A', metalness: 0.05, roughness: 0.85, emissive: '#000000', emissiveIntensity: 0, opacity: 1 },
+        },
+      }),
+      makeEntity({
+        name: 'Citadel_Crystal_01',
+        kind: 'coin',
+        tag: 'Collectible',
+        color: '#22D3EE',
+        position: { x: -4, y: 0.7, z: -5 },
+        scale: { x: 1.15, y: 1.15, z: 1.15 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_crystal_cyan', modelUrl: '/builtin-models/crystal_cluster_cyan.glb', castShadow: true, receiveShadow: false },
+          material3d: { color: '#22D3EE', metalness: 0.35, roughness: 0.2, emissive: '#06B6D4', emissiveIntensity: 0.5, opacity: 1 },
+          collider3d: { shape: 'box', isTrigger: true, size: { x: 1.6, y: 2, z: 1.6 }, radius: 1, height: 1 },
+          collectible: { points: 30, healAmount: 0, requiredForWin: false },
+        },
+      }),
+      makeEntity({
+        name: 'Citadel_Crystal_02',
+        kind: 'coin',
+        tag: 'Collectible',
+        color: '#FACC15',
+        position: { x: 4, y: 0.7, z: -5 },
+        scale: { x: 1.15, y: 1.15, z: 1.15 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_crystal_gold', modelUrl: '/builtin-models/crystal_cluster_gold.glb', castShadow: true, receiveShadow: false },
+          material3d: { color: '#FACC15', metalness: 0.45, roughness: 0.2, emissive: '#EAB308', emissiveIntensity: 0.5, opacity: 1 },
+          collider3d: { shape: 'box', isTrigger: true, size: { x: 1.6, y: 2, z: 1.6 }, radius: 1, height: 1 },
+          collectible: { points: 30, healAmount: 0, requiredForWin: false },
+        },
+      }),
+      makeEntity({
+        name: 'Victory_Portal',
+        kind: 'trigger_zone',
+        tag: 'Goal',
+        color: '#C084FC',
+        position: { x: 0, y: 0, z: -12 },
+        scale: { x: 1.25, y: 1.25, z: 1.25 },
+        components: {
+          meshRenderer: { assetId: 'ast3d_victory_portal', modelUrl: '/builtin-models/victory_portal_arch.glb', castShadow: true, receiveShadow: true },
+          material3d: { color: '#C084FC', metalness: 0.3, roughness: 0.3, emissive: '#A855F7', emissiveIntensity: 0.55, opacity: 1 },
+          collider3d: { shape: 'box', isTrigger: true, size: { x: 3.4, y: 4.2, z: 1.8 }, radius: 1, height: 1 },
+          winCondition: { rule: 'reach_trigger', targetScore: 30, winMessageTh: 'ยินดีด้วย! พิชิต Crystal Citadel 3D สำเร็จ' },
+        },
+      }),
+    ],
+  };
+}
+
 function buildStarterScene(templateId: string, dimension: GameDimension, sceneId: string): SceneDefinition {
   if (templateId === 'tpl_fantasy_adventure_2d') return buildFantasyAdventureScene(sceneId);
   if (templateId === 'tpl_crystal_platformer_2d') return buildCrystalPlatformerScene(sceneId);
   if (templateId === 'tpl_2d_forest_tilemap') return build2DForestTilemapScene(sceneId);
+  if (templateId === 'tpl_v13_sky_runner_2d') return buildV13SkyRunner2DScene(sceneId);
+  if (templateId === 'tpl_v13_lantern_town_25d') return buildV13LanternTown25DScene(sceneId);
+  if (templateId === 'tpl_v13_crystal_citadel_3d') return buildV13CrystalCitadel3DScene(sceneId);
   if (templateId === 'tpl_fantasy_village_3d') return buildFantasyVillage3DScene(sceneId);
   if (templateId === 'tpl_crystal_mining_3d') return buildCrystalMining3DScene(sceneId);
   if (templateId === 'tpl_3d_modular_world') return build3DModularWorldScene(sceneId);

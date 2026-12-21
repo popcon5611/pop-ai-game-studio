@@ -1,0 +1,7 @@
+import {spawn} from 'node:child_process'; import net from 'node:net'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
+const cwd=path.dirname(fileURLToPath(import.meta.url)); const port=Number(process.env.POP_STUDIO_LAUNCH_PORT||4577); if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid port');
+const free=await new Promise(resolve=>{const s=net.createServer();s.once('error',()=>resolve(false));s.listen(port,'127.0.0.1',()=>s.close(()=>resolve(true)));}); if(!free){console.error('Port in use. Stop your other Studio manually. No process was stopped.');process.exit(1);}
+const env={...process.env,POP_STUDIO_PORT:String(port),POP_STUDIO_DATA_DIR:path.join(cwd,'data')};const child=spawn(process.execPath,['--no-warnings=ExperimentalWarning','dist-server/server/index.js'],{cwd,env,stdio:'inherit'});
+let stopped=false; child.on('exit',code=>{stopped=true;process.exitCode=code??1;}); for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{if(!stopped)child.kill();});
+const url='http://127.0.0.1:'+port; let ready=false; for(let i=0;i<80&&!stopped;i++){try{const r=await fetch(url+'/api/v1/system/health',{signal:AbortSignal.timeout(1000)});if(r.ok){ready=true;break;}}catch{} await new Promise(r=>setTimeout(r,250));}
+if(!ready){console.error('Studio failed to start.');if(!stopped)child.kill();process.exitCode=1;}else{console.log('Open '+url+' in your browser. Ctrl+C stops this server.');if(!process.env.POP_STUDIO_SETUP_TEST)spawn('cmd.exe',['/d','/c','start','',url],{stdio:'ignore',windowsHide:true}).unref();}

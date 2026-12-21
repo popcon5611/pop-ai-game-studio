@@ -7,6 +7,17 @@ export interface VirtualInputState {
   down: boolean;
   jump: boolean;
   sprint: boolean;
+  attack: boolean;
+  interact: boolean;
+}
+
+export interface NearbyNpcInfo {
+  entityId: string;
+  speakerNameTh: string;
+  role: string;
+  linesTh: string[];
+  questId: string | null;
+  openShop: boolean;
 }
 
 export interface RuntimeRunState {
@@ -17,17 +28,36 @@ export interface RuntimeRunState {
   collectedRequired: number;
   totalRequired: number;
   collectedTotal: number;
+  defeatedEnemies: number;
+  totalEnemies: number;
+  bossHp: number | null;
+  bossMaxHp: number | null;
+  bossTitle: string;
+  nearbyNpc: NearbyNpcInfo | null;
+  activeSceneId: string;
+  activeSceneName: string;
   endMessage: string;
 }
 
-export function createInitialRunState(scene: SceneDefinition): RuntimeRunState {
+export function createInitialRunState(
+  scene: SceneDefinition,
+  carry?: { score?: number; hp?: number; maxHp?: number; defeatedEnemies?: number }
+): RuntimeRunState {
   const player = scene.entities.find((e) => e.kind === 'player' || Boolean(e.components.playerController));
-  const maxHp = player?.components.health?.max ?? 3;
-  const hp = Math.min(maxHp, player?.components.health?.current ?? maxHp);
-  const initialScore = player?.components.score?.initialScore ?? 0;
+  const baseMaxHp = player?.components.health?.max ?? 3;
+  const maxHp = carry?.maxHp && carry.maxHp > 0 ? Math.max(baseMaxHp, carry.maxHp) : baseMaxHp;
+  const rawHp = carry?.hp !== undefined ? carry.hp : (player?.components.health?.current ?? maxHp);
+  const hp = Math.max(1, Math.min(maxHp, rawHp));
+  const initialScore = carry?.score !== undefined ? carry.score : (player?.components.score?.initialScore ?? 0);
   const totalRequired = scene.entities.filter(
     (e) => e.visible && Boolean(e.components.collectible?.requiredForWin)
   ).length;
+
+  const enemies = scene.entities.filter(
+    (e) => e.visible && (e.kind === 'enemy' || e.components.combat?.role === 'enemy' || e.components.combat?.role === 'boss')
+  );
+  const boss = enemies.find((e) => e.components.combat?.isBoss || e.components.combat?.role === 'boss');
+  const bossMax = boss ? Math.max(1, boss.components.health?.max ?? 8) : null;
 
   return {
     status: 'running',
@@ -37,6 +67,14 @@ export function createInitialRunState(scene: SceneDefinition): RuntimeRunState {
     collectedRequired: 0,
     totalRequired,
     collectedTotal: 0,
+    defeatedEnemies: carry?.defeatedEnemies ?? 0,
+    totalEnemies: enemies.length,
+    bossHp: boss ? Math.min(bossMax!, boss.components.health?.current ?? bossMax!) : null,
+    bossMaxHp: bossMax,
+    bossTitle: boss ? (boss.components.combat?.bossTitleTh || boss.name) : '',
+    nearbyNpc: null,
+    activeSceneId: scene.id,
+    activeSceneName: scene.name,
     endMessage: '',
   };
 }

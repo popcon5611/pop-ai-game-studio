@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
+import { RuntimeAudioManager, type RuntimeAudioDebugState } from '../../shared/audio/runtimeAudioManager.js';
 import type { SceneDefinition, SceneEntity } from '../../shared/schema/projectSchema.js';
 import {
+  NearbyNpcInfo,
   RuntimeRunState,
   VirtualInputState,
   applyCollectibleToState,
@@ -15,11 +17,25 @@ export interface RuntimeTelemetry {
   state: RuntimeRunState;
   entityCount: number;
   playerPos: { x: number; y: number } | null;
+  audioState?: RuntimeAudioDebugState;
 }
 
 export interface PhaserRuntimeCallbacks {
   onTelemetry: (t: RuntimeTelemetry) => void;
   onError: (message: string) => void;
+  onCollect?: (ent: SceneEntity) => void;
+  onDamage?: (amount: number) => void;
+  onEnemyDefeat?: (ent: SceneEntity, isBoss: boolean) => void;
+  onNpcInteract?: (npc: NearbyNpcInfo, ent: SceneEntity) => void;
+  onPortalTransition?: (targetSceneId: string, targetSpawnName: string) => void;
+  onWin?: (message: string) => void;
+}
+
+export interface PhaserMountOptions {
+  spawnName?: string;
+  carryState?: { score?: number; hp?: number; maxHp?: number; defeatedEnemies?: number };
+  assetPrefix?: string;
+  attackBonus?: number;
 }
 
 interface PatrolEntry {
@@ -30,8 +46,29 @@ interface PatrolEntry {
   dir: number;
 }
 
+interface EnemyEntry {
+  entity: SceneEntity;
+  sprite: Phaser.Physics.Arcade.Sprite;
+  hp: number;
+  maxHp: number;
+  isBoss: boolean;
+  hpBg: Phaser.GameObjects.Rectangle;
+  hpFill: Phaser.GameObjects.Rectangle;
+  alive: boolean;
+}
+
+interface NpcEntry {
+  entity: SceneEntity;
+  sprite: Phaser.Physics.Arcade.Sprite;
+  info: NearbyNpcInfo;
+  interactRange: number;
+}
+
 export class Phaser2DRuntimeController {
   private game: Phaser.Game | null = null;
+  private readonly audio = new RuntimeAudioManager();
+  private attackBonus = 0;
+  private pendingHeal = 0;
   private readonly virtualInput: VirtualInputState = {
     left: false,
     right: false,
@@ -39,27 +76,74 @@ export class Phaser2DRuntimeController {
     down: false,
     jump: false,
     sprint: false,
+    attack: false,
+    interact: false,
   };
 
   setVirtualInput(key: keyof VirtualInputState, pressed: boolean): void {
     this.virtualInput[key] = pressed;
   }
 
-  mount(parent: HTMLElement, sourceScene: SceneDefinition, callbacks: PhaserRuntimeCallbacks): void {
+  setAttackBonus(bonus: number): void {
+    this.attackBonus = Math.max(0, bonus);
+  }
+
+  healPlayer(amount: number): void {
+    if (amount > 0) this.pendingHeal += amount;
+  }
+
+  setMuted(muted: boolean): void {
+    this.audio.setMuted(muted);
+  }
+
+  toggleMute(): boolean {
+    return this.audio.toggleMute();
+  }
+
+  playBgm(url: string, volume = 0.35, loop = true): void {
+    this.audio.playBgm(url, volume, loop);
+  }
+
+  playSfx(url: string, volume = 0.45): void {
+    this.audio.playSfx(url, volume);
+  }
+
+  getAudioState(): RuntimeAudioDebugState {
+    return this.audio.getDebugState();
+  }
+
+  mount(
+    parent: HTMLElement,
+    sourceScene: SceneDefinition,
+    callbacks: PhaserRuntimeCallbacks,
+    options?: PhaserMountOptions
+  ): void {
     this.destroy();
-    // Deep clone so Play Mode NEVER mutates original Editor scene data
     const sceneSnapshot: SceneDefinition = structuredClone(sourceScene);
     const virtualInput = this.virtualInput;
+    const audio = this.audio;
+    const assetPrefix = options?.assetPrefix ?? '';
+    if (typeof options?.attackBonus === 'number') {
+      this.attackBonus = Math.max(0, options.attackBonus);
+    }
+    const selfCtrl = this;
 
     class StudioPlayScene extends Phaser.Scene {
-      private runState: RuntimeRunState = createInitialRunState(sceneSnapshot);
+      private runState: RuntimeRunState = createInitialRunState(sceneSnapshot, options?.carryState);
       private playerSprite: Phaser.Physics.Arcade.Sprite | null = null;
       private playerEntity: SceneEntity | null = null;
+      private playerFacing = 1;
       private patrols: PatrolEntry[] = [];
+      private enemies: EnemyEntry[] = [];
+      private npcs: NpcEntry[] = [];
       private ySortedSprites: Phaser.Physics.Arcade.Sprite[] = [];
+      private collectiblesGroup!: Phaser.Physics.Arcade.Group;
       private lastHitAt = 0;
+      private lastAttackAt = 0;
+      private lastInteractAt = 0;
+      private portalTriggered = false;
       private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
-      private keys!: Record<'W' | 'A' | 'S' | 'D' | 'SPACE' | 'SHIFT', Phaser.Input.Keyboard.Key>;
+      private keys!: Record<'W' | 'A' | 'S' | 'D' | 'SPACE' | 'SHIFT' | 'J' | 'F' | 'X' | 'E', Phaser.Input.Keyboard.Key>;
       private lastEmitMs = 0;
 
       constructor() {
@@ -67,12 +151,18 @@ export class Phaser2DRuntimeController {
       }
 
       init(): void {
-        this.runState = createInitialRunState(sceneSnapshot);
+        this.runState = createInitialRunState(sceneSnapshot, options?.carryState);
         this.playerSprite = null;
         this.playerEntity = null;
+        this.playerFacing = 1;
         this.patrols = [];
+        this.enemies = [];
+        this.npcs = [];
         this.ySortedSprites = [];
         this.lastHitAt = 0;
+        this.lastAttackAt = 0;
+        this.lastInteractAt = 0;
+        this.portalTriggered = false;
         this.lastEmitMs = 0;
       }
 
@@ -92,6 +182,11 @@ export class Phaser2DRuntimeController {
             this.load.image(texKey, sr.textureUrl);
           }
         }
+        // Preload fallback coin texture for enemy drops if absent
+        const dropUrl = assetPrefix ? `${assetPrefix.replace(/\/$/, '')}/fantasy_coin_sheet.png` : '/builtin-assets/fantasy_coin_sheet.png';
+        if (!seen.has(dropUrl)) {
+          this.load.image('tex_default_drop', dropUrl);
+        }
       }
 
       create(): void {
@@ -100,6 +195,15 @@ export class Phaser2DRuntimeController {
           this.physics.world.setBounds(0, 0, sceneSnapshot.worldWidth, sceneSnapshot.worldHeight);
           this.cameras.main.setBounds(0, 0, sceneSnapshot.worldWidth, sceneSnapshot.worldHeight);
           this.physics.world.gravity.y = sceneSnapshot.gravity;
+
+          // Start scene BGM if configured
+          if (sceneSnapshot.audio?.bgmUrl) {
+            audio.playBgm(
+              sceneSnapshot.audio.bgmUrl,
+              sceneSnapshot.audio.bgmVolume ?? 0.35,
+              sceneSnapshot.audio.bgmLoop ?? true
+            );
+          }
 
           const groupMap = new Map(sceneSnapshot.groups.map((g) => [g.id, g]));
           const visibleEntities = sceneSnapshot.entities
@@ -111,10 +215,10 @@ export class Phaser2DRuntimeController {
             .sort((a, b) => a.zIndex - b.zIndex);
 
           const staticSolids: Phaser.GameObjects.GameObject[] = [];
-          const collectibles: Phaser.Physics.Arcade.Sprite[] = [];
           const hazards: Phaser.Physics.Arcade.Sprite[] = [];
           const winZones: Phaser.Physics.Arcade.Sprite[] = [];
           const portals: Phaser.Physics.Arcade.Sprite[] = [];
+          this.collectiblesGroup = this.physics.add.group({ allowGravity: false, immovable: true });
 
           // Optional V0.4 Tilemap Layer
           if (sceneSnapshot.tilemap2d && sceneSnapshot.tilemap2d.tiles.length > 0) {
@@ -145,6 +249,15 @@ export class Phaser2DRuntimeController {
                 staticSolids.push(rect);
               }
             }
+          }
+
+          // Resolve optional target spawn override from portal transition
+          let spawnOverride: { x: number; y: number } | null = null;
+          if (options?.spawnName) {
+            const sp = visibleEntities.find(
+              (e) => e.name === options.spawnName || (e.kind === 'spawn_point' && e.name.includes(options.spawnName!))
+            );
+            if (sp) spawnOverride = { x: sp.position.x, y: sp.position.y };
           }
 
           for (const ent of visibleEntities) {
@@ -194,7 +307,11 @@ export class Phaser2DRuntimeController {
               continue;
             }
 
-            const sprite = this.physics.add.sprite(px, py, texKey);
+            const sprite = this.physics.add.sprite(
+              (ent.kind === 'player' || ent.components.playerController) && spawnOverride ? spawnOverride.x : px,
+              (ent.kind === 'player' || ent.components.playerController) && spawnOverride ? spawnOverride.y : py,
+              texKey
+            );
             sprite.setDisplaySize(w, h);
             sprite.setDepth(ent.zIndex);
             sprite.setAlpha(sr.opacity ?? 1);
@@ -252,7 +369,6 @@ export class Phaser2DRuntimeController {
             } else {
               body.setAllowGravity(false);
               body.setImmovable(true);
-              // 2.5D Depth Occluder: solid footprint covers only the lower 35% so player walks behind/in front
               if (isYSort && col && !col.isTrigger && sprite.width > 0 && sprite.height > 0) {
                 const ratioX = w / sprite.width;
                 const ratioY = h / sprite.height;
@@ -263,7 +379,45 @@ export class Phaser2DRuntimeController {
               }
             }
 
-            if (ent.components.collectible) collectibles.push(sprite);
+            // Track Enemies & Bosses with live HP bars
+            const isEnemy =
+              ent.kind === 'enemy' ||
+              ent.components.combat?.role === 'enemy' ||
+              ent.components.combat?.role === 'boss';
+            if (isEnemy) {
+              const isBoss = Boolean(ent.components.combat?.isBoss || ent.components.combat?.role === 'boss');
+              const maxHp = Math.max(1, ent.components.health?.max ?? (isBoss ? 8 : 3));
+              const curHp = Math.max(1, Math.min(maxHp, ent.components.health?.current ?? maxHp));
+              const barW = Math.max(36, Math.min(120, w));
+              const hpBg = this.add.rectangle(sprite.x, sprite.y - h * 0.5 - 10, barW, 6, 0x0f172a, 0.85).setDepth(500);
+              const hpFill = this.add.rectangle(sprite.x - barW * 0.5, sprite.y - h * 0.5 - 10, barW * (curHp / maxHp), 4, isBoss ? 0xa855f7 : 0xef4444, 1)
+                .setOrigin(0, 0.5)
+                .setDepth(501);
+              this.enemies.push({ entity: ent, sprite, hp: curHp, maxHp, isBoss, hpBg, hpFill, alive: true });
+            }
+
+            // Track NPCs for dialogue interaction
+            if (ent.kind === 'npc' || ent.components.npcDialogue) {
+              const nd = ent.components.npcDialogue;
+              const fallbackLine = typeof ent.properties?.dialogueTh === 'string'
+                ? ent.properties.dialogueTh
+                : 'สวัสดีนักผจญภัย!';
+              this.npcs.push({
+                entity: ent,
+                sprite,
+                info: {
+                  entityId: ent.id,
+                  speakerNameTh: nd?.speakerNameTh || ent.name,
+                  role: nd?.role || 'villager',
+                  linesTh: nd?.linesTh && nd.linesTh.length > 0 ? nd.linesTh : [fallbackLine],
+                  questId: nd?.questId ?? null,
+                  openShop: Boolean(nd?.openShop),
+                },
+                interactRange: nd?.interactRange ?? 92,
+              });
+            }
+
+            if (ent.components.collectible) this.collectiblesGroup.add(sprite);
             else if (ent.components.damage) hazards.push(sprite);
             else if (ent.components.winCondition) winZones.push(sprite);
             else if (ent.components.sceneTransition) portals.push(sprite);
@@ -277,19 +431,21 @@ export class Phaser2DRuntimeController {
               this.physics.add.collider(this.playerSprite, solid);
             }
 
-            this.physics.add.overlap(this.playerSprite, collectibles, (_p, itemObj) => {
+            this.physics.add.overlap(this.playerSprite, this.collectiblesGroup, (_p, itemObj) => {
               const item = itemObj as Phaser.Physics.Arcade.Sprite;
               if (this.runState.status !== 'running' || !item.active) return;
               const ent = item.getData('entity') as SceneEntity | undefined;
               if (!ent?.components.collectible) return;
               this.runState = applyCollectibleToState(this.runState, ent.components.collectible);
+              audio.playEventSfx(sceneSnapshot.audio, 'coin', assetPrefix);
+              callbacks.onCollect?.(ent);
               item.destroy();
               this.emitTelemetry(true);
             });
 
             this.physics.add.overlap(this.playerSprite, hazards, (_p, hazObj) => {
               const haz = hazObj as Phaser.Physics.Arcade.Sprite;
-              if (this.runState.status !== 'running') return;
+              if (this.runState.status !== 'running' || !haz.active) return;
               const now = this.time.now;
               const invMs = this.playerEntity?.components.health?.invulnerableMs ?? 1000;
               if (now - this.lastHitAt < invMs) return;
@@ -298,7 +454,11 @@ export class Phaser2DRuntimeController {
               const ent = haz.getData('entity') as SceneEntity | undefined;
               const dmg = ent?.components.damage?.amount ?? 1;
               this.runState = applyDamageToState(this.runState, dmg);
-              this.playerSprite?.setVelocityY(-(ent?.components.damage?.knockback ?? 220));
+              audio.playEventSfx(sceneSnapshot.audio, 'hit', assetPrefix);
+              callbacks.onDamage?.(dmg);
+              const kb = ent?.components.damage?.knockback ?? 180;
+              const dir = this.playerSprite!.x < haz.x ? -1 : 1;
+              this.playerSprite?.setVelocity(dir * kb * 0.6, sceneSnapshot.gravity > 0 ? -kb : 0);
               if (this.runState.status === 'lost') {
                 this.physics.pause();
               }
@@ -313,30 +473,38 @@ export class Phaser2DRuntimeController {
               const check = evaluateWinCondition(this.runState, ent.components.winCondition);
               if (!check.won) return;
               this.runState = { ...this.runState, status: 'won', endMessage: check.message };
+              audio.playEventSfx(sceneSnapshot.audio, 'win', assetPrefix);
+              callbacks.onWin?.(check.message);
               this.physics.pause();
               this.emitTelemetry(true);
             });
 
             this.physics.add.overlap(this.playerSprite, portals, (_p, portalObj) => {
               const portal = portalObj as Phaser.Physics.Arcade.Sprite;
-              if (this.runState.status !== 'running') return;
+              if (this.runState.status !== 'running' || this.portalTriggered) return;
               const ent = portal.getData('entity') as SceneEntity | undefined;
               const st = ent?.components.sceneTransition;
               if (!st) return;
-              this.runState = {
-                ...this.runState,
-                status: 'won',
-                endMessage: `${st.triggerLabelTh} (ไปยังฉาก ${st.targetSceneId})`,
-              };
-              this.physics.pause();
-              this.emitTelemetry(true);
+              this.portalTriggered = true;
+              audio.playEventSfx(sceneSnapshot.audio, 'portal', assetPrefix);
+              if (callbacks.onPortalTransition) {
+                callbacks.onPortalTransition(st.targetSceneId, st.targetSpawnName || 'Player_Spawn');
+              } else {
+                this.runState = {
+                  ...this.runState,
+                  status: 'won',
+                  endMessage: `${st.triggerLabelTh} (ไปยังฉาก ${st.targetSceneId})`,
+                };
+                this.physics.pause();
+                this.emitTelemetry(true);
+              }
             });
           }
 
           if (this.input.keyboard) {
             this.cursors = this.input.keyboard.createCursorKeys();
-            this.keys = this.input.keyboard.addKeys('W,A,S,D,SPACE,SHIFT') as Record<
-              'W' | 'A' | 'S' | 'D' | 'SPACE' | 'SHIFT',
+            this.keys = this.input.keyboard.addKeys('W,A,S,D,SPACE,SHIFT,J,F,X,E') as Record<
+              'W' | 'A' | 'S' | 'D' | 'SPACE' | 'SHIFT' | 'J' | 'F' | 'X' | 'E',
               Phaser.Input.Keyboard.Key
             >;
           }
@@ -347,7 +515,117 @@ export class Phaser2DRuntimeController {
         }
       }
 
+      private performPlayerAttack(nowMs: number): void {
+        if (!this.playerSprite || this.runState.status !== 'running') return;
+        const pCombat = this.playerEntity?.components.combat;
+        const cooldown = pCombat?.attackCooldownMs ?? 360;
+        if (nowMs - this.lastAttackAt < cooldown) return;
+        this.lastAttackAt = nowMs;
+
+        const range = pCombat?.attackRange ?? 92;
+        const damage = Math.max(1, (pCombat?.attackDamage ?? 2) + selfCtrl.attackBonus);
+        audio.playEventSfx(sceneSnapshot.audio, 'attack', assetPrefix);
+
+        // Visual slash arc feedback
+        const slashX = this.playerSprite.x + this.playerFacing * 34;
+        const slashY = this.playerSprite.y;
+        const slash = this.add.circle(slashX, slashY, Math.min(38, range * 0.45), 0x22d3ee, 0.45).setDepth(450);
+        this.tweens.add({
+          targets: slash,
+          alpha: 0,
+          scale: 1.45,
+          duration: 160,
+          onComplete: () => slash.destroy(),
+        });
+
+        for (const en of this.enemies) {
+          if (!en.alive || !en.sprite.active) continue;
+          const dist = Math.hypot(this.playerSprite.x - en.sprite.x, this.playerSprite.y - en.sprite.y);
+          if (dist > range + en.sprite.displayWidth * 0.35) continue;
+
+          en.hp = Math.max(0, en.hp - damage);
+          en.sprite.setTint(0xffffff);
+          this.time.delayedCall(90, () => {
+            if (en.sprite.active) en.sprite.clearTint();
+          });
+
+          const barW = en.hpBg.width;
+          en.hpFill.width = Math.max(0, barW * (en.hp / en.maxHp));
+          if (en.isBoss) {
+            this.runState = { ...this.runState, bossHp: en.hp };
+          }
+
+          if (en.hp <= 0) {
+            en.alive = false;
+            const dropX = en.sprite.x;
+            const dropY = en.sprite.y;
+            en.hpBg.destroy();
+            en.hpFill.destroy();
+            en.sprite.destroy();
+
+            this.runState = {
+              ...this.runState,
+              defeatedEnemies: this.runState.defeatedEnemies + 1,
+              bossHp: en.isBoss ? 0 : this.runState.bossHp,
+            };
+
+            const cb = en.entity.components.combat;
+            const dropPoints = cb?.dropPoints ?? (en.isBoss ? 150 : 25);
+            const dropGold = cb?.dropGold ?? (en.isBoss ? 100 : 15);
+            const dropItemId = cb?.dropItemId;
+
+            // Spawn collectible drop at enemy position
+            const dropTex = this.textures.exists('tex_default_drop')
+              ? 'tex_default_drop'
+              : en.entity.components.spriteRenderer?.textureUrl
+                ? `tex_${en.entity.components.spriteRenderer.textureUrl}`
+                : 'tex_default_drop';
+            const dropSprite = this.physics.add.sprite(dropX, dropY, dropTex);
+            dropSprite.setDisplaySize(28, 28);
+            dropSprite.setDepth(25);
+            const dropEnt: SceneEntity = {
+              ...en.entity,
+              id: `${en.entity.id}_drop`,
+              name: `${en.entity.name}_Drop`,
+              kind: 'item',
+              components: {
+                collectible: { points: dropPoints, healAmount: en.isBoss ? 2 : 0, requiredForWin: false },
+              },
+              properties: {
+                dropGold,
+                ...(dropItemId ? { dropItemId } : {}),
+              },
+            };
+            dropSprite.setData('entity', dropEnt);
+            this.collectiblesGroup.add(dropSprite);
+
+            audio.playEventSfx(sceneSnapshot.audio, en.isBoss ? 'boss_defeat' : 'enemy_defeat', assetPrefix);
+            callbacks.onEnemyDefeat?.(en.entity, en.isBoss);
+
+            if (cb?.winOnDefeat) {
+              const winMsg = cb.winMessageTh || `ปราบ ${en.entity.name} สำเร็จ!`;
+              this.runState = { ...this.runState, status: 'won', endMessage: winMsg };
+              audio.playEventSfx(sceneSnapshot.audio, 'win', assetPrefix);
+              callbacks.onWin?.(winMsg);
+              this.physics.pause();
+            }
+            this.emitTelemetry(true);
+          } else {
+            this.emitTelemetry(true);
+          }
+        }
+      }
+
       update(time: number, delta: number): void {
+        if (selfCtrl.pendingHeal > 0 && this.runState.status === 'running') {
+          this.runState = {
+            ...this.runState,
+            hp: Math.min(this.runState.maxHp, this.runState.hp + selfCtrl.pendingHeal),
+          };
+          selfCtrl.pendingHeal = 0;
+          this.emitTelemetry(true);
+        }
+
         if (this.runState.status === 'running') {
           for (const p of this.patrols) {
             if (!p.sprite.active) continue;
@@ -355,6 +633,14 @@ export class Phaser2DRuntimeController {
             if (p.sprite.x >= p.originX + p.distance) p.dir = -1;
             if (p.sprite.x <= p.originX - p.distance) p.dir = 1;
             p.sprite.setFlipX(p.dir < 0);
+          }
+
+          // Keep enemy HP bars locked above sprites
+          for (const en of this.enemies) {
+            if (!en.alive || !en.sprite.active) continue;
+            const yTop = en.sprite.y - en.sprite.displayHeight * 0.5 - 10;
+            en.hpBg.setPosition(en.sprite.x, yTop);
+            en.hpFill.setPosition(en.sprite.x - en.hpBg.width * 0.5, yTop);
           }
 
           if (this.playerSprite && this.playerEntity?.components.playerController) {
@@ -366,11 +652,21 @@ export class Phaser2DRuntimeController {
             const jump =
               this.cursors?.up.isDown || this.keys?.W.isDown || this.keys?.SPACE.isDown || virtualInput.jump;
             const sprint = this.keys?.SHIFT.isDown || virtualInput.sprint;
+            const attackPressed =
+              this.keys?.J.isDown ||
+              this.keys?.F.isDown ||
+              this.keys?.X.isDown ||
+              (pc.controlScheme === 'topdown_4way' && this.keys?.SPACE.isDown) ||
+              virtualInput.attack;
+            const interactPressed = this.keys?.E.isDown || virtualInput.interact;
             const speed = sprint ? pc.moveSpeed * pc.runMultiplier : pc.moveSpeed;
 
             const vx = (right ? 1 : 0) - (left ? 1 : 0);
             this.playerSprite.setVelocityX(vx * speed);
-            if (vx !== 0) this.playerSprite.setFlipX(vx < 0);
+            if (vx !== 0) {
+              this.playerFacing = vx > 0 ? 1 : -1;
+              this.playerSprite.setFlipX(vx < 0);
+            }
 
             if (pc.controlScheme === 'topdown_4way') {
               const vy = (down ? 1 : 0) - (up ? 1 : 0);
@@ -379,8 +675,35 @@ export class Phaser2DRuntimeController {
               const body = this.playerSprite.body as Phaser.Physics.Arcade.Body;
               const onFloor = body.blocked.down || body.touching.down;
               if (jump && onFloor) {
+                audio.playEventSfx(sceneSnapshot.audio, 'jump', assetPrefix);
                 this.playerSprite.setVelocityY(-pc.jumpForce);
               }
+            }
+
+            if (attackPressed) {
+              this.performPlayerAttack(time);
+            }
+
+            // NPC proximity & interaction
+            let closestNpc: NpcEntry | null = null;
+            let closestDist = Infinity;
+            for (const npc of this.npcs) {
+              if (!npc.sprite.active) continue;
+              const dist = Math.hypot(this.playerSprite.x - npc.sprite.x, this.playerSprite.y - npc.sprite.y);
+              if (dist <= npc.interactRange && dist < closestDist) {
+                closestDist = dist;
+                closestNpc = npc;
+              }
+            }
+            const nextNpcInfo = closestNpc ? closestNpc.info : null;
+            if ((nextNpcInfo?.entityId ?? null) !== (this.runState.nearbyNpc?.entityId ?? null)) {
+              this.runState = { ...this.runState, nearbyNpc: nextNpcInfo };
+              this.emitTelemetry(true);
+            }
+            if (closestNpc && interactPressed && time - this.lastInteractAt > 350) {
+              this.lastInteractAt = time;
+              audio.playEventSfx(sceneSnapshot.audio, 'npc', assetPrefix);
+              callbacks.onNpcInteract?.(closestNpc.info, closestNpc.entity);
             }
           }
 
@@ -407,6 +730,7 @@ export class Phaser2DRuntimeController {
           playerPos: this.playerSprite
             ? { x: Math.round(this.playerSprite.x), y: Math.round(this.playerSprite.y) }
             : null,
+          audioState: audio.getDebugState(),
         };
         (window as unknown as { __POP_RUNTIME__?: RuntimeTelemetry }).__POP_RUNTIME__ = telemetry;
         callbacks.onTelemetry(telemetry);
@@ -453,6 +777,7 @@ export class Phaser2DRuntimeController {
   }
 
   destroy(): void {
+    this.audio.stopBgm();
     if (this.game) {
       this.game.destroy(true);
       this.game = null;

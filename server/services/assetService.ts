@@ -11,6 +11,7 @@ import { HttpError, assertSafeChildPath, assertSafeId } from '../security/pathGu
 import type { ProjectService } from './projectService.js';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_MODEL_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export interface ImportAssetInput {
@@ -32,7 +33,7 @@ export interface ImportAssetInput {
 function detectAssetType(
   buf: Buffer,
   fileName: string
-): { ext: '.png' | '.jpg' | '.webp' | '.glb' | '.gltf'; mimeType: string; category: AssetReference['category'] } | null {
+): { ext: '.png' | '.jpg' | '.webp' | '.glb' | '.gltf' | '.wav'; mimeType: string; category: AssetReference['category'] } | null {
   if (buf.length < 12) return null;
 
   // PNG
@@ -51,6 +52,10 @@ function detectAssetType(
   // JPEG
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
     return { ext: '.jpg', mimeType: 'image/jpeg', category: 'image' };
+  }
+  // WAV (RIFF....WAVE)
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE') {
+    return { ext: '.wav', mimeType: 'audio/wav', category: 'audio' };
   }
   // WEBP
   if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
@@ -126,10 +131,15 @@ export class AssetService {
 
     const detected = detectAssetType(buffer, input.fileName || 'asset.bin');
     if (!detected) {
-      throw new HttpError(400, 'รองรับเฉพาะไฟล์ภาพ (PNG, JPG, WEBP) และโมเดล 3D (GLB, GLTF) ที่ถูกต้องเท่านั้น');
+      throw new HttpError(400, 'รองรับเฉพาะไฟล์ภาพ (PNG, JPG, WEBP), เสียง (WAV) และโมเดล 3D (GLB, GLTF) ที่ถูกต้องเท่านั้น');
     }
 
-    const maxAllowed = detected.category === 'model' ? MAX_MODEL_BYTES : MAX_IMAGE_BYTES;
+    const maxAllowed =
+      detected.category === 'model'
+        ? MAX_MODEL_BYTES
+        : detected.category === 'audio'
+          ? MAX_AUDIO_BYTES
+          : MAX_IMAGE_BYTES;
     if (buffer.length > maxAllowed) {
       throw new HttpError(413, `ขนาดไฟล์เกินขีดจำกัด (${Math.round(maxAllowed / 1024 / 1024)} MB)`);
     }
@@ -164,8 +174,10 @@ export class AssetService {
       tags: Array.isArray(input.tags)
         ? input.tags.slice(0, 12)
         : detected.category === 'model'
-        ? ['custom', '3d', 'model']
-        : ['custom', '2d'],
+          ? ['custom', '3d', 'model']
+          : detected.category === 'audio'
+            ? ['custom', 'audio', 'wav']
+            : ['custom', '2d'],
     };
 
     const updated = this.projectService.saveProject(safeProjectId, {
@@ -242,6 +254,8 @@ export class AssetService {
         ? 'model/gltf-binary'
         : ext === '.gltf'
         ? 'model/gltf+json'
+        : ext === '.wav'
+        ? 'audio/wav'
         : 'application/octet-stream';
 
     return { buffer: fs.readFileSync(assetPath), mimeType };
@@ -256,16 +270,20 @@ export class AssetService {
       throw new HttpError(404, `ไม่พบ Asset ${safeAssetId}`);
     }
 
-    // Dependency protection: prevent deleting referenced assets
-    const isReferenced = project.scenes.some((sc) =>
-      sc.entities.some(
-        (e) =>
-          e.components.spriteRenderer?.assetId === safeAssetId ||
-          e.components.spriteRenderer?.textureUrl === target.relativePath ||
-          e.components.meshRenderer?.assetId === safeAssetId ||
-          e.components.meshRenderer?.modelUrl === target.relativePath ||
-          e.components.material3d?.textureUrl === target.relativePath
-      )
+    // Dependency protection: prevent deleting referenced assets (including scene audio)
+    const isReferenced = project.scenes.some(
+      (sc) =>
+        sc.audio?.bgmAssetId === safeAssetId ||
+        sc.audio?.bgmUrl === target.relativePath ||
+        Object.values(sc.audio?.sfxMap ?? {}).includes(target.relativePath) ||
+        sc.entities.some(
+          (e) =>
+            e.components.spriteRenderer?.assetId === safeAssetId ||
+            e.components.spriteRenderer?.textureUrl === target.relativePath ||
+            e.components.meshRenderer?.assetId === safeAssetId ||
+            e.components.meshRenderer?.modelUrl === target.relativePath ||
+            e.components.material3d?.textureUrl === target.relativePath
+        )
     );
     if (isReferenced) {
       throw new HttpError(409, `ไม่สามารถลบ Asset "${target.name}" ได้ เนื่องจากกำลังถูกใช้งานอยู่ในฉาก`);

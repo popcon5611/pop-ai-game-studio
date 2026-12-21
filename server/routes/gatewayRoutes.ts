@@ -9,7 +9,7 @@ import {
 } from '../../src/shared/ai/gatewayContracts.js';
 import type { McpProtocolHandler, JsonRpcRequest } from '../mcp/mcpProtocol.js';
 import { HttpError, readJsonBody } from '../security/pathGuard.js';
-import type { AiProviderService } from '../services/aiProviderService.js';
+import { SAFE_AI_TOOL_ALLOWLIST, type AiProviderService } from '../services/aiProviderService.js';
 import type { ConcurrencyLockService } from '../services/concurrencyLockService.js';
 import type { GatewayAuthService } from '../services/gatewayAuthService.js';
 import type { StudioToolRegistry } from '../services/studioToolRegistry.js';
@@ -368,6 +368,65 @@ export async function handleGatewayRequest(
     assertUiClientHeader(req);
     const body = await readJsonBody<{ projectId: string }>(req);
     sendJson(res, 200, { cancelled: deps.aiService.cancelActiveChat(body.projectId) });
+    return true;
+  }
+
+  // ---- V1.3 AI SSE Streaming & Explicit-Approval Safe Tool Calling ----
+  if (pathname === '/api/v1/ai/chat/stream' && method === 'POST') {
+    assertUiClientHeader(req);
+    const body = await readJsonBody<{
+      projectId: string;
+      providerId: string;
+      model?: string;
+      message: string;
+      includeProjectContext?: boolean;
+      selectedEntityId?: string | null;
+      imageBase64?: string | null;
+    }>(req, 6 * 1024 * 1024);
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Content-Type-Options': 'nosniff',
+    });
+
+    try {
+      const donePayload = await deps.aiService.streamChat(body, (delta) => {
+        res.write(`event: delta\ndata: ${JSON.stringify({ delta })}\n\n`);
+      });
+      res.write(`event: done\ndata: ${JSON.stringify(donePayload)}\n\n`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Streaming failed';
+      res.write(`event: error\ndata: ${JSON.stringify({ error: msg })}\n\n`);
+    } finally {
+      res.end();
+    }
+    return true;
+  }
+
+  if (pathname === '/api/v1/ai/chat/execute-tool' && method === 'POST') {
+    assertUiClientHeader(req);
+    const body = await readJsonBody<{ projectId: string; toolName: string; args?: Record<string, unknown> }>(req);
+    if (!body.toolName || !SAFE_AI_TOOL_ALLOWLIST.has(body.toolName)) {
+      throw new HttpError(403, `ไม่อนุญาตให้ AI รันเครื่องมือ "${body.toolName}" ผ่านแชท (เฉพาะ Safe Tool Allowlist เท่านั้น)`);
+    }
+    const result = await deps.toolRegistry.invoke(
+      body.toolName,
+      { ...(body.args ?? {}), projectId: body.projectId },
+      {
+        auth: {
+          agentId: 'agent_local_ai',
+          agentName: 'Local AI Assistant',
+          kind: 'local_ai',
+          scopes: ['read', 'edit'],
+          allowedProjects: [body.projectId],
+          tokenId: 'ui_approved_tool',
+        },
+        transport: 'ui',
+      }
+    );
+    sendJson(res, result.ok ? 200 : result.errorCode === 'CONFLICT' ? 409 : 400, result);
     return true;
   }
 

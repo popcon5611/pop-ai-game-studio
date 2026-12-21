@@ -35,6 +35,7 @@ export interface LogicRuntimeState {
   activeSceneId: string;
   variables: Record<string, number | boolean | string>;
   messages: string[];
+  audioEffects?: Array<{ kind: 'sfx' | 'bgm'; url: string }>;
   traceLog: LogicTraceEntry[];
   stepCounter: number;
 }
@@ -237,6 +238,7 @@ export function createLogicRuntimeState(project: GameProject): LogicRuntimeState
     activeSceneId: project.activeSceneId,
     variables: vars,
     messages: [],
+    audioEffects: [],
     traceLog: [],
     stepCounter: 0,
   };
@@ -402,6 +404,16 @@ export function dispatchLogicEvent(
         case 'change_scene':
           if (act.target && project.scenes.some((s) => s.id === act.target)) {
             state.activeSceneId = act.target;
+          }
+          break;
+        case 'play_sfx':
+          if (act.value) {
+            state.audioEffects = [...(state.audioEffects ?? []).slice(-12), { kind: 'sfx', url: String(act.value) }];
+          }
+          break;
+        case 'play_bgm':
+          if (act.value) {
+            state.audioEffects = [...(state.audioEffects ?? []).slice(-12), { kind: 'bgm', url: String(act.value) }];
           }
           break;
         case 'trigger_event':

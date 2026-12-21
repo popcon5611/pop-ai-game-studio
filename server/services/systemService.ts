@@ -35,7 +35,7 @@ export class SystemService {
 
     return {
       status: 'healthy',
-      studioVersion: '1.2.0',
+      studioVersion: '1.3.1',
       schemaVersion: CURRENT_SCHEMA_VERSION,
       pid: process.pid,
       uptimeSec: Math.round((Date.now() - this.startTimeMs) / 1000),

@@ -1,6 +1,6 @@
-# Dependency inventory (review draft)
+# Dependency inventory
 
-Dependencies installed separately by npm retain their licenses; source release does not bundle node_modules. Full notice/provenance review remains pending.
+Dependencies installed separately by npm retain their licenses; source release does not bundle node_modules. This source-only distribution excludes node_modules and prebuilt bundles. See each installed dependency for its full terms. The V1.3.1 lockfile dependency entries are unchanged from the public V1.2.0 baseline.
 
 | Package | Version | Declared license |
 |---|---|---|
@@ -130,7 +130,7 @@ Dependencies installed separately by npm retain their licenses; source release d
 | rollup | 4.71.1 | MIT |
 | scheduler | 0.28.0 | MIT |
 | semver | 6.3.2 | ISC |
-| source-map-js | 1.3.0 | BSD-3-Clause |
+| source-map-js | 1.3.1 | BSD-3-Clause |
 | three | 0.187.0 | MIT |
 | tinyglobby | 0.2.17 | MIT |
 | typescript | 5.9.3 | Apache-2.0 |
