@@ -47,6 +47,17 @@ import type { SystemService } from './systemService.js';
 import { probeExportToolchains } from './toolchainProbeService.js';
 import type { VisualInspectionService } from './visualInspectionService.js';
 import type { ImageToWorldService } from './imageToWorldService.js';
+import type { UniversalImageService } from './universalImageService.js';
+import type { OneClickPipelineService } from './oneClickPipelineService.js';
+import type { AutoRefinementService } from './autoRefinementService.js';
+import type { NaturalEditService } from './naturalEditService.js';
+import { probeHardwareProfile } from './hardwareProbeService.js';
+import { probeAllAssetAdapters } from './assetAdapterService.js';
+import { decodeImageBufferToRgba } from './imageDecoderService.js';
+import { analyzeImageToUiScreen } from '../../src/shared/ui/imageToUiAnalyzer.js';
+import { SUPPORTED_GAMEPLAY_GENRES, applyAutoGameplay, type SupportedGameplayGenre } from '../../src/shared/gameplay/autoGameplayGenerator.js';
+import { runVisualQualityAudit } from '../../src/shared/audit/visualQualityAudit.js';
+import { getStudioVersion } from './appVersion.js';
 
 export interface StudioToolContext {
   auth: AuthenticatedAgentContext;
@@ -111,6 +122,10 @@ export class StudioToolRegistry {
       lockService: ConcurrencyLockService;
       visualService: VisualInspectionService;
       imageToWorldService: ImageToWorldService;
+      universalImageService?: UniversalImageService;
+      oneClickPipelineService?: OneClickPipelineService;
+      autoRefinementService?: AutoRefinementService;
+      naturalEditService?: NaturalEditService;
     }
   ) {
     this.registerAllTools();
@@ -234,7 +249,7 @@ export class StudioToolRegistry {
 
     this.register('studio_version', 'studio', 'Get POP AI GAME STUDIO version and supported schema version.', 'read', false, emptyObj, z.object({}), () => {
       const h = this.deps.systemService.getHealthReport();
-      return { studioVersion: h.studioVersion, schemaVersion: h.schemaVersion, capabilitiesVersion: '1.1.0' };
+      return { studioVersion: h.studioVersion, schemaVersion: h.schemaVersion, capabilitiesVersion: getStudioVersion() };
     });
 
     this.register('studio_capabilities', 'studio', 'List supported engines, tool categories, and platform export readiness.', 'read', false, emptyObj, z.object({}), () => ({
@@ -2133,6 +2148,224 @@ export class StudioToolRegistry {
           durationMs: Number(args.durationMs),
           keys: ['ArrowRight', 'KeyD', 'ArrowDown', 'Space'],
         })
+    );
+
+    // ---- V1.4+ High-Level One-Click Workflow Tools ----
+    this.register(
+      'universal_image_classify',
+      'one_click',
+      'Validate magic bytes and classify one or more images into 20 game asset categories with multi-view grouping.',
+      'read',
+      false,
+      {
+        type: 'object',
+        required: ['images'],
+        properties: {
+          images: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['fileName', 'base64Data'],
+              properties: {
+                fileName: { type: 'string' },
+                base64Data: { type: 'string' },
+                hintCategory: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      z.object({
+        images: z.array(
+          z.object({
+            fileName: z.string().min(1),
+            base64Data: z.string().min(1),
+            hintCategory: z.string().optional(),
+          })
+        ).min(1).max(40),
+      }),
+      async (args) => {
+        if (!this.deps.universalImageService) {
+          throw new HttpError(501, 'UniversalImageService ยังไม่พร้อมในเซสชันนี้');
+        }
+        return this.deps.universalImageService.analyzeBatchImages(
+          args.images as Array<{ fileName: string; base64Data: string }>
+        );
+      }
+    );
+
+    this.register(
+      'one_click_create_game',
+      'one_click',
+      'Create a playable 2D, 2.5D, or 3D game from one or many reference images via the 24-stage pipeline.',
+      'edit',
+      true,
+      {
+        type: 'object',
+        required: ['images'],
+        properties: {
+          projectName: { type: 'string' },
+          mode: { type: 'string', enum: ['auto', 'guided', 'advanced'] },
+          dimension: { type: 'string', enum: ['2D', '2.5D', '3D'] },
+          genre: { type: 'string' },
+          enableInterior: { type: 'boolean' },
+          exportWeb: { type: 'boolean' },
+          images: { type: 'array', items: { type: 'object' } },
+        },
+      },
+      z.object({
+        projectName: z.string().min(1).max(100).optional(),
+        mode: z.enum(['auto', 'guided', 'advanced']).default('auto'),
+        dimension: z.enum(['2D', '2.5D', '3D']).optional(),
+        genre: z.string().max(60).optional(),
+        enableInterior: z.boolean().optional(),
+        exportWeb: z.boolean().optional(),
+        images: z.array(
+          z.object({
+            fileName: z.string().min(1),
+            base64Data: z.string().min(1),
+            hintCategory: z.string().optional(),
+          })
+        ).min(1).max(40),
+      }),
+      async (args) => {
+        if (!this.deps.oneClickPipelineService) {
+          throw new HttpError(501, 'OneClickPipelineService ยังไม่พร้อมในเซสชันนี้');
+        }
+        return this.deps.oneClickPipelineService.startOneClickJob(
+          args as unknown as Parameters<OneClickPipelineService['startOneClickJob']>[0]
+        );
+      }
+    );
+
+    this.register(
+      'one_click_job_status',
+      'one_click',
+      'Inspect status and 24-stage progress of a One-Click Image-to-Game job.',
+      'read',
+      false,
+      { type: 'object', properties: { jobId: { type: 'string' } } },
+      z.object({ jobId: z.string().optional() }),
+      (args) => {
+        if (!this.deps.oneClickPipelineService) {
+          throw new HttpError(501, 'OneClickPipelineService ยังไม่พร้อมในเซสชันนี้');
+        }
+        if (args.jobId) return this.deps.oneClickPipelineService.getJob(String(args.jobId));
+        return { jobs: this.deps.oneClickPipelineService.listJobs() };
+      }
+    );
+
+    this.register(
+      'visual_quality_audit',
+      'audit',
+      'Run the Visual Quality Audit checking missing textures, floating/buried 3D objects, UI overlap, touch targets & budgets.',
+      'read',
+      false,
+      { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' }, sceneId: { type: 'string' } } },
+      z.object({ projectId: idSchema, sceneId: z.string().optional() }),
+      (args) => {
+        const project = this.deps.projectService.openProject(String(args.projectId));
+        return runVisualQualityAudit(project, args.sceneId ? String(args.sceneId) : undefined);
+      }
+    );
+
+    // ---- V1.5–V2.0 Workflow Tools ----
+    this.register(
+      'hardware_detect',
+      'system',
+      'Detect real CPU, RAM, NVIDIA/AMD GPU capabilities and recommend optimal graphics preset & VRAM budget.',
+      'read',
+      false,
+      { type: 'object', properties: {} },
+      z.object({}),
+      () => probeHardwareProfile()
+    );
+
+    this.register(
+      'asset_adapter_status',
+      'ai_pipeline',
+      'Probe real installation and connection status of Ollama, LM Studio, Blender, ComfyUI, Hunyuan3D, MapAnything, UniRig & Poly Haven.',
+      'read',
+      false,
+      { type: 'object', properties: {} },
+      z.object({}),
+      async () => probeAllAssetAdapters()
+    );
+
+    this.register(
+      'image_to_ui',
+      'ui_studio',
+      'Analyze a UI image/screenshot and generate genuine editable UI Studio widgets (not a flat overlay).',
+      'edit',
+      false,
+      { type: 'object', required: ['imageBase64'], properties: { imageBase64: { type: 'string' }, screenNameTh: { type: 'string' } } },
+      z.object({ imageBase64: z.string().min(1), screenNameTh: z.string().optional() }),
+      async (args) => {
+        const raw = String(args.imageBase64);
+        const idx = raw.indexOf('base64,');
+        const b64 = idx >= 0 ? raw.slice(idx + 7) : raw;
+        const grid = await decodeImageBufferToRgba(Buffer.from(b64, 'base64'), 'image/png');
+        return analyzeImageToUiScreen(grid, args.screenNameTh ? String(args.screenNameTh) : undefined);
+      }
+    );
+
+    this.register(
+      'auto_refine_project',
+      'audit',
+      'Run the bounded Auto Refinement Loop (audit -> fix -> re-audit) with checkpoint and auto-rollback.',
+      'edit',
+      true,
+      { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' }, maxRounds: { type: 'number' }, sceneId: { type: 'string' } } },
+      z.object({ projectId: idSchema, maxRounds: z.number().int().min(1).max(3).default(2), sceneId: z.string().optional() }),
+      (args) => {
+        if (!this.deps.autoRefinementService) throw new HttpError(501, 'AutoRefinementService ยังไม่พร้อม');
+        return this.deps.autoRefinementService.refineProject(String(args.projectId), {
+          maxRounds: Number(args.maxRounds),
+          sceneId: args.sceneId ? String(args.sceneId) : undefined,
+        });
+      }
+    );
+
+    this.register(
+      'auto_generate_gameplay',
+      'gameplay',
+      'Wire real runtime-backed gameplay modules, dataTables & genre components (15 genres supported).',
+      'edit',
+      true,
+      { type: 'object', required: ['projectId', 'genre'], properties: { projectId: { type: 'string' }, genre: { type: 'string', enum: [...SUPPORTED_GAMEPLAY_GENRES] } } },
+      z.object({ projectId: idSchema, genre: z.enum(SUPPORTED_GAMEPLAY_GENRES) }),
+      (args) => {
+        const pid = String(args.projectId);
+        const project = this.deps.projectService.openProject(pid);
+        const applied = applyAutoGameplay(project, args.genre as SupportedGameplayGenre);
+        this.deps.projectService.saveProject(pid, applied.project, { skipAutoBackup: false });
+        return {
+          projectId: pid,
+          genre: args.genre,
+          installedModules: applied.installedModules,
+          addedItems: applied.addedItems,
+          addedQuests: applied.addedQuests,
+          notesTh: applied.notesTh,
+        };
+      }
+    );
+
+    this.register(
+      'natural_language_edit',
+      'ai_pipeline',
+      'Apply quick Thai/English natural-language edits (night/sunset/rain, add houses/monsters/trees/cars/boss, speed, easier) with checkpoint.',
+      'edit',
+      true,
+      { type: 'object', required: ['projectId', 'instruction'], properties: { projectId: { type: 'string' }, instruction: { type: 'string' }, sceneId: { type: 'string' } } },
+      z.object({ projectId: idSchema, instruction: z.string().min(1).max(300), sceneId: z.string().optional() }),
+      (args) => {
+        if (!this.deps.naturalEditService) throw new HttpError(501, 'NaturalEditService ยังไม่พร้อม');
+        return this.deps.naturalEditService.applyNaturalLanguageEdit(
+          String(args.projectId),
+          String(args.instruction),
+          args.sceneId ? String(args.sceneId) : undefined
+        );
+      }
     );
   }
 }

@@ -1,26 +1,48 @@
-# POP AI GAME STUDIO V1.3.1
-เครื่องมือสร้างเกม 2D, 2.5D และ 3D แบบ local-first มีตัวแก้ไขเกม ระบบ Visual Logic, Image-to-World และ MCP สำหรับผู้ช่วย AI
+# POP AI GAME STUDIO V2.2.0 — Smart 2D Preview
 
-## เริ่มใช้งาน
-ติดตั้ง Node.js 24 และ npm บน Windows เปิด terminal ที่โฟลเดอร์โปรเจกต์
-1. npm ci
-2. npm run build
-3. npm start
-4. เปิด http://127.0.0.1:4577 ในเบราว์เซอร์
-หยุดด้วย Ctrl+C; โปรแกรมจะสร้างข้อมูลท้องถิ่นใหม่เอง ห้ามเปิด server ต่ออินเทอร์เน็ต
+เครื่องมือสร้างเกม **2D, 2.5D และ 3D** แบบ **Local-first** มีตัวแก้ไขฉาก, ระบบ Visual Logic, Image-to-World, **Smart 2D Image-to-Game (Preview)** และ **MCP Server 74 เครื่องมือ** สำหรับเชื่อมผู้ช่วย AI
 
-## ทดสอบ
-npm test, npm run test:v11, npm run test:v12
-ขั้นตอน browser E2E ดู INSTALL.md
+> ดูคู่มือภาษาอังกฤษได้ที่ [`README.md`](./README.md) · เริ่มใช้งานด่วน: [`START_HERE_TH_EN.md`](./START_HERE_TH_EN.md)
 
-โค้ด สคริปต์ เทมเพลต และเอกสารที่เป็นของโครงการใช้ MIT ส่วนภาพ โมเดล และเสียงที่สร้างเอง 49 ไฟล์ใช้ CC0-1.0 ตาม ASSET_LICENSE.md ส่วนประกอบจากภายนอกใช้สิทธิ์เดิม
+## ภาพสาธิตจริง (V2.2.0 Smart 2D Preview)
 
-## ของใหม่
-- ตัวอย่างเกม 2D/2.5D/3D สามเกม
-- คลังเสียงสังเคราะห์ 8 ไฟล์
-- AI streaming และ UI อนุมัติเครื่องมือ 7 รายการ
-- ส่งออกเกมเป็นเว็บ; ยังไม่รองรับ Native EXE/APK
+| Smart 2D Polygon Overlay | Inpainting & Sprite Extraction |
+| --- | --- |
+| ![Smart 2D Polygon Overlay](./docs/screenshots/v2.2.0/01_smart2d_polygon_overlay.png) | ![Smart 2D Inpaint & Sprite](./docs/screenshots/v2.2.0/02_smart2d_inpaint_and_sprite.png) |
 
-## V1.3.1
-- ปรับระบบต่อสู้ NPC ร้านค้า กระเป๋า เควสต์ เซฟ เสียง และ Portal ในเกมที่ส่งออกเว็บ
-- MCP Batch สูงสุด 40 คำสั่ง; คู่มือ MCP: MCP_AI_CONNECTION_GUIDE_TH_EN.md
+| Play Mode: Y-Sort & Occlusion | Play Mode: Isometric Bridge |
+| --- | --- |
+| ![Smart 2D Play Tree Occlusion](./docs/screenshots/v2.2.0/03_smart2d_play_tree_occlusion.png) | ![Smart 2D Play Bridge Isometric](./docs/screenshots/v2.2.0/04_smart2d_play_bridge_isometric.png) |
+
+## เริ่มใช้งาน (Windows)
+
+ติดตั้ง **Node.js 20+** และ **npm** จาก https://nodejs.org/ จากนั้นแตกไฟล์ไปยังโฟลเดอร์ที่เขียนได้ (รองรับช่องว่างและชื่อภาษาไทย):
+
+1. รัน `SETUP.cmd` (หรือ `npm ci` และ `npm run build` ใน terminal)
+2. รัน `LAUNCH.cmd` (หรือ `npm start`)
+3. เปิด `http://127.0.0.1:4577` ใน Microsoft Edge หรือ Google Chrome
+
+กด `Ctrl+C` เพื่อหยุดเซิร์ฟเวอร์ (รันแบบ loopback เท่านั้น ห้ามเปิดพอร์ตออกอินเทอร์เน็ตโดยไม่มีระบบความปลอดภัยเพิ่มเติม)
+
+## ความสามารถหลักใน V2.2.0
+
+- **Smart 2D Image-to-Game (Preview):** ตรวจจับมุมภาพ `Side View / Top-down / Isometric`, สร้าง Polygon พื้นที่เดินได้/Collider/Occlusion, ลากแก้จุด Polygon ก่อนยืนยัน, คลิกตัดวัตถุเป็น Sprite โปร่งใส, เติมพื้นหลังด้วย Local Inpainting และ Y-Sorting แบบ Feet-only Collision
+- **One-Click Image-to-Game & Image-to-3D Pipeline:** วิเคราะห์เนื้อหาภาพจริงด้วย Local CV และเชื่อม TripoSR/Blender ผ่าน Environment Variable (`POP_PYTHON_EXE`, `POP_TRIPOSR_DIR`, `POP_BLENDER_EXE`, `POP_SAM_DIR`, `POP_STUDIO_CACHE_DIR`)
+- **74 MCP Tools (HTTP `/mcp` & `stdio`):** รองรับ Batch Operations สูงสุด 40 คำสั่ง พร้อม Bearer Token, Permission Scope และ Safe Tool Allowlist
+- **Web Export Standalone:** ส่งออกเกม 2D, 2.5D และ 3D เปิดเล่นแยกจาก Studio ได้จริง
+
+## ข้อจำกัดที่ควรทราบ (Known Limitations)
+
+- **Smart 2D ยังเป็น Preview:** การแยกป้าย `bridge` และ `wall` อัตโนมัติยังไม่แม่นยำทุกภาพ (สามารถแก้ Polygon เองก่อนยืนยันได้)
+- **Inpainting Blur:** การเติมพื้นหลังแบบออฟไลน์ด้วย OpenCV อาจมีรอยเบลอบริเวณเงาเดิม
+- **Image-to-3D Fidelity:** การสร้างโมเดล 3D จากภาพเดียวเป็นค่าประมาณ และสี vertex color อาจหม่นกว่าภาพอ้างอิง 2D
+- **Local AI Weights:** โมเดล AI เสริม (SAM, MobileSAM, Florence-2, LaMa, TripoSR) **ไม่ได้บรรจุในชุดเผยแพร่**
+- **Hardware FPS:** ผลการวัดในชุดทดสอบใช้ Headless Edge (SwiftShader) จึงไม่รับประกัน FPS บน GPU จริง เช่น GTX 1060
+- **Export Targets:** รองรับ **Web Export** เท่านั้น ส่วน Native EXE/APK ยังไม่พร้อม
+
+## เอกสารและลิขสิทธิ์
+
+- [`INSTALL.md`](./INSTALL.md) · [`USER_GUIDE_TH.md`](./USER_GUIDE_TH.md) · [`USER_GUIDE_EN.md`](./USER_GUIDE_EN.md)
+- [`RELEASE_NOTES_v2.2.0.md`](./RELEASE_NOTES_v2.2.0.md) · [`CHANGELOG_TH.md`](./CHANGELOG_TH.md)
+- [`DEPENDENCIES_LICENSES.md`](./DEPENDENCIES_LICENSES.md) · [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) · [`ASSET_LICENSE.md`](./ASSET_LICENSE.md)
+- โค้ดของโครงการใช้สิทธิ์ **MIT** (`LICENSE`), Assets เริ่มต้นที่สร้างเองใช้ **CC0-1.0** (`ASSET_LICENSE.md`), ส่วนประกอบภายนอกใช้สิทธิ์เดิม

@@ -764,6 +764,13 @@ export class ExportService {
     safeProjectId: string,
     stageAssetsDir: string
   ): void {
+    if (scene.terrain3d?.albedoTextureUrl) {
+      const { srcPath, fileName } = this.resolveAssetSourcePath(scene.terrain3d.albedoTextureUrl, safeProjectId);
+      if (srcPath && fileName) {
+        fs.copyFileSync(srcPath, path.join(stageAssetsDir, fileName));
+        scene.terrain3d.albedoTextureUrl = `./assets/${fileName}`;
+      }
+    }
     if (scene.audio?.bgmUrl) {
       const { srcPath, fileName } = this.resolveAssetSourcePath(scene.audio.bgmUrl, safeProjectId);
       if (srcPath && fileName) {

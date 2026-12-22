@@ -15,6 +15,10 @@ import { StudioToolRegistry } from '../services/studioToolRegistry.js';
 import { SystemService } from '../services/systemService.js';
 import { VisualInspectionService } from '../services/visualInspectionService.js';
 import { ImageToWorldService } from '../services/imageToWorldService.js';
+import { UniversalImageService } from '../services/universalImageService.js';
+import { OneClickPipelineService } from '../services/oneClickPipelineService.js';
+import { AutoRefinementService } from '../services/autoRefinementService.js';
+import { NaturalEditService } from '../services/naturalEditService.js';
 import { McpProtocolHandler, type JsonRpcRequest } from './mcpProtocol.js';
 
 async function resolveLoopbackOrEphemeralUrl(rootDir: string): Promise<{ baseUrl: string; cleanup?: () => Promise<void> }> {
@@ -87,6 +91,17 @@ async function main() {
     backupService,
     lockService
   );
+  const universalImageService = new UniversalImageService(projectService, assetService);
+  const oneClickPipelineService = new OneClickPipelineService(
+    studioDb,
+    projectService,
+    backupService,
+    exportService,
+    universalImageService,
+    assetService
+  );
+  const autoRefinementService = new AutoRefinementService(projectService, backupService);
+  const naturalEditService = new NaturalEditService(projectService, backupService);
   const toolRegistry = new StudioToolRegistry({
     studioDb,
     projectService,
@@ -98,6 +113,10 @@ async function main() {
     lockService,
     visualService,
     imageToWorldService,
+    universalImageService,
+    oneClickPipelineService,
+    autoRefinementService,
+    naturalEditService,
   });
 
   const auth = resolveStdioAuthContext(authService, studioDb);

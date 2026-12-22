@@ -1,6 +1,6 @@
 # Dependency inventory
 
-Dependencies installed separately by npm retain their licenses; source release does not bundle node_modules. This source-only distribution excludes node_modules and prebuilt bundles. See each installed dependency for its full terms. The V1.3.1 lockfile dependency entries are unchanged from the public V1.2.0 baseline.
+Dependencies installed separately by npm retain their licenses; source release does not bundle node_modules. See each installed dependency for its full terms. The V2.2.0 release keeps third-party package versions strictly as declared in `package-lock.json` (including patched `zod@4.6.7`).
 
 | Package | Version | Declared license |
 |---|---|---|

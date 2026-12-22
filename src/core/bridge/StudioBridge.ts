@@ -712,4 +712,151 @@ export const StudioBridge = {
       body: JSON.stringify(payload),
     });
   },
+
+  // ---- Smart 2D Image-to-Game ----
+  async getSmart2DCapabilities(): Promise<{
+    ok: boolean;
+    gpu: string;
+    cuda: boolean;
+    activeSegmentEngine: string;
+    activeInpaintEngine: string;
+    tools: Array<{ id: string; name: string; status: string; noteTh: string }>;
+  }> {
+    return requestJson('/api/v1/smart2d/capabilities');
+  },
+
+  async analyzeSmart2D(payload: {
+    imageBase64: string;
+    perspectiveOverride?: 'side_view' | 'top_down' | 'isometric' | null;
+  }): Promise<{
+    ok: boolean;
+    width: number;
+    height: number;
+    perspective: 'side_view' | 'top_down' | 'isometric';
+    perspectiveDetection: {
+      detectedPerspective: 'side_view' | 'top_down' | 'isometric';
+      confidence: number;
+      reasonTh: string;
+    };
+    walkablePolygons: Array<Array<[number, number]>>;
+    walkableRegions?: Array<{
+      id: string;
+      label: string;
+      type: 'road' | 'bridge' | 'ground';
+      polygon: Array<[number, number]>;
+    }>;
+    objects: Array<{
+      id: string;
+      label: string;
+      type: 'tree' | 'house' | 'lamp_post' | 'wall' | 'water' | 'bridge' | 'cliff' | 'road' | 'ground' | 'walkable' | 'prop';
+      bbox: { x: number; y: number; w: number; h: number };
+      polygon: Array<[number, number]>;
+      colliderPolygon?: Array<[number, number]> | null;
+      occlusionPolygon?: Array<[number, number]> | null;
+      colliderRect: { x: number; y: number; w: number; h: number } | null;
+      occlusionRect: { x: number; y: number; w: number; h: number } | null;
+      anchorYRatio: number;
+      walkable: boolean;
+      confidence?: number;
+    }>;
+    spawnPoint: { x: number; y: number };
+    engineUsed: string;
+    processingMs: number;
+  }> {
+    return requestJson('/api/v1/smart2d/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async segmentSmart2DClick(payload: {
+    imageBase64: string;
+    clickX: number;
+    clickY: number;
+    objectTypeHint?: string;
+  }): Promise<{
+    ok: boolean;
+    engineUsed: string;
+    inpaintEngineUsed: string;
+    maskAreaPx: number;
+    processingMs: number;
+    object: {
+      id: string;
+      label: string;
+      type: 'tree' | 'house' | 'lamp_post' | 'wall' | 'water' | 'road' | 'ground' | 'walkable' | 'prop';
+      bbox: { x: number; y: number; w: number; h: number };
+      polygon: Array<[number, number]>;
+      colliderRect: { x: number; y: number; w: number; h: number } | null;
+      occlusionRect: { x: number; y: number; w: number; h: number } | null;
+      anchorYRatio: number;
+      walkable: boolean;
+      colliderRelX: number;
+      colliderRelY: number;
+      colliderRelW: number;
+      colliderRelH: number;
+      provenance: string;
+    };
+    spritePngBase64: string;
+    inpaintedBgBase64: string;
+  }> {
+    return requestJson('/api/v1/smart2d/segment-click', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async buildSmart2DScene(payload: {
+    projectId: string;
+    confirmed: boolean;
+    perspective: 'side_view' | 'top_down' | 'isometric';
+    width: number;
+    height: number;
+    originalImageBase64: string;
+    currentBgBase64: string;
+    objects: Array<{
+      id: string;
+      label: string;
+      type: string;
+      bbox: { x: number; y: number; w: number; h: number };
+      polygon: Array<[number, number]>;
+      colliderPolygon?: Array<[number, number]> | null;
+      occlusionPolygon?: Array<[number, number]> | null;
+      colliderRect: { x: number; y: number; w: number; h: number } | null;
+      occlusionRect: { x: number; y: number; w: number; h: number } | null;
+      anchorYRatio: number;
+      walkable: boolean;
+    }>;
+    extractedLayers: Array<{
+      id: string;
+      label: string;
+      type: string;
+      spritePngBase64: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      rotation: number;
+      scaleX: number;
+      scaleY: number;
+      anchorYRatio: number;
+      colliderRelX: number;
+      colliderRelY: number;
+      colliderRelW: number;
+      colliderRelH: number;
+      visible?: boolean;
+      walkable?: boolean;
+    }>;
+    spawnPoint: { x: number; y: number };
+  }): Promise<{
+    project: GameProject;
+    scene: GameProject['scenes'][number];
+    importedAssets: string[];
+    originalAssetUrl: string;
+    inpaintedBgUrl: string;
+  }> {
+    return requestJson('/api/v1/smart2d/build-scene', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };

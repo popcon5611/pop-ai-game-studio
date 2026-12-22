@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Eye,
   EyeOff,
+  ImagePlus,
   Layout,
   Monitor,
   Plus,
@@ -96,6 +97,34 @@ export function UiStudioView() {
     showToast('success', `สร้างหน้าจอ "${labelMap[kind]}" เรียบร้อย`);
   };
 
+  const handleImageToUiFile = async (file: File) => {
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error('อ่านไฟล์ไม่สำเร็จ'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/v1/one-click/image-to-ui', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Studio-Client': 'pop-ai-game-studio' },
+        body: JSON.stringify({ imageBase64: dataUrl, screenNameTh: `UI จาก ${file.name}` }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'สร้าง UI จากรูปไม่สำเร็จ');
+      const created = data.screen as UiScreen;
+      updateActiveProject((proj) => ({
+        ...proj,
+        uiLayout: { screens: [...proj.uiLayout.screens, created] },
+      }));
+      setSelectedScreenId(created.id);
+      setSelectedWidgetId(created.widgets[0]?.id ?? '');
+      showToast('success', `สร้าง UI Widgets จริง ${created.widgets.length} ชิ้นจากรูปภาพแล้ว`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleAddWidget = (type: UiWidget['type']) => {
     if (!activeScreen) {
       handleInstallUiTemplate('hud');
@@ -144,6 +173,19 @@ export function UiStudioView() {
           <button type="button" data-testid="ui-vp-mobile" className={`btn btn-sm ${viewport === 'mobile_portrait' ? 'btn-primary' : ''}`} onClick={() => setViewport('mobile_portrait')}>
             <Smartphone size={13} /> Mobile แนวตั้ง
           </button>
+          <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+            <ImagePlus size={13} /> สร้าง UI จากรูปภาพ
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleImageToUiFile(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
           <button type="button" className="btn btn-sm btn-primary" data-testid="btn-save-ui" onClick={() => void saveActiveProject()}>
             <Save size={13} /> บันทึก (Ctrl+S)
           </button>

@@ -3,6 +3,7 @@ import type { BackupRecord, BackupVerifyResult, DiagnosticCheck, ProjectSummary,
 
 export type ScreenId =
   | 'home'
+  | 'create-from-images'
   | 'projects'
   | 'new-game'
   | 'game-editor'

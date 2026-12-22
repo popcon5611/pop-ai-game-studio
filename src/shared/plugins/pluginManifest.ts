@@ -30,7 +30,7 @@ export const BUILTIN_SAFE_EXTENSIONS: PluginManifest[] = [
     nameTh: 'ชุดเทมเพลตและโมเดลแฟนตาซี (Built-in Pack)',
     version: '1.0.0',
     author: 'POP Studio Core',
-    license: 'MIT (templates); CC0-1.0 (built-in art)',
+    license: 'CC0-1.0',
     capabilities: ['template', 'data_pack'],
     allowArbitraryCode: false,
     descriptionTh: 'ชุดภาพ 2D และโมเดล 3D สำเร็จรูปสำหรับสร้างเกมแฟนตาซีแบบออฟไลน์',

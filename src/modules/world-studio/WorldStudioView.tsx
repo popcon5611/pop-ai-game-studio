@@ -37,6 +37,7 @@ import {
   WorldSizePreset,
 } from './worldGenerator.js';
 import { ImageToWorldPanel } from './ImageToWorldPanel.js';
+import { Smart2DImageToGamePanel } from './Smart2DImageToGamePanel.js';
 
 const TILE_COLORS: Record<TilePaletteType, string> = {
   empty: '#0F172A',
@@ -71,7 +72,7 @@ export function WorldStudioView() {
   } = useStudio();
 
   const isEasy = settings.editorMode === 'easy';
-  const [activeTab, setActiveTab] = useState<'generator' | 'scenes' | 'painter' | 'image-to-world'>(
+  const [activeTab, setActiveTab] = useState<'generator' | 'scenes' | 'painter' | 'image-to-world' | 'smart-2d'>(
     isEasy ? 'generator' : 'painter'
   );
 
@@ -520,6 +521,14 @@ export function WorldStudioView() {
           >
             {activeScene.dimension === '2D' ? <Paintbrush size={14} /> : <Mountain size={14} />}
             {activeScene.dimension === '2D' ? ' วาด Tilemap 2D' : ' ปั้นภูมิประเทศ 3D'}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeTab === 'smart-2d' ? 'btn-primary' : ''}`}
+            data-testid="tab-world-smart-2d"
+            onClick={() => setActiveTab('smart-2d')}
+          >
+            <Sparkles size={14} /> Smart 2D (ภาพ→เกม)
           </button>
           <button
             type="button"
@@ -1018,6 +1027,7 @@ export function WorldStudioView() {
         </div>
       )}
       {activeTab === 'image-to-world' && <ImageToWorldPanel />}
+      {activeTab === 'smart-2d' && <Smart2DImageToGamePanel />}
     </div>
   );
 }

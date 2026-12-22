@@ -262,7 +262,7 @@ export function SceneCanvas3D({
       // Sync V0.4 Terrain3D Heightmap Mesh
       const t3d = sc.terrain3d;
       const nextTerrainSig = t3d
-        ? `${t3d.size}:${t3d.segments}:${t3d.baseColor}:${t3d.peakColor}:${t3d.heights.join(',')}`
+        ? `${t3d.size}:${t3d.segments}:${t3d.baseColor}:${t3d.peakColor}:${t3d.albedoTextureUrl ?? ''}:${t3d.heights.join(',')}`
         : '';
       if (nextTerrainSig !== lastTerrainSig) {
         if (terrainMesh) {
@@ -327,6 +327,17 @@ export function SceneCanvas3D({
                     if (m.isMesh) {
                       m.castShadow = true;
                       m.receiveShadow = true;
+                      const hasColorAttr = Boolean(m.geometry?.attributes?.color);
+                      if (hasColorAttr && m.material) {
+                        const mats = Array.isArray(m.material) ? m.material : [m.material];
+                        for (const mat of mats) {
+                          if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshBasicMaterial) {
+                            mat.vertexColors = true;
+                            if (!mat.map) mat.color.setHex(0xffffff);
+                            mat.needsUpdate = true;
+                          }
+                        }
+                      }
                     }
                   });
                   modelCache.set(modelUrl, gltf.scene);

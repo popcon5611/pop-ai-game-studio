@@ -11,8 +11,7 @@ import { chromium } from 'playwright-core';
 const rootDir = process.cwd();
 const e2eDataDir = path.join(rootDir, 'test-results', 'e2e-v11-data');
 const screenshotDir = path.join(rootDir, 'data', 'screenshots', 'v11');
-const artifactDir = path.join(rootDir, 'test-results', 'artifacts');
-fs.mkdirSync(artifactDir, { recursive: true });
+const artifactDir = process.env.POP_ARTIFACT_DIR || '';
 
 fs.rmSync(e2eDataDir, { recursive: true, force: true });
 fs.mkdirSync(e2eDataDir, { recursive: true });
@@ -258,7 +257,7 @@ try {
   const snap = async (num, name) => {
     const file = path.join(screenshotDir, `v11-${String(num).padStart(2, '0')}-${name}.png`);
     await page.screenshot({ path: file });
-    if ([1, 2, 3, 7, 9, 13, 14, 24].includes(num)) {
+    if (artifactDir && [1, 2, 3, 7, 9, 13, 14, 24].includes(num)) {
       fs.copyFileSync(file, path.join(artifactDir, `v11-${String(num).padStart(2, '0')}-${name}.png`));
     }
   };
@@ -391,10 +390,12 @@ try {
     await expPage.goto(`http://127.0.0.1:${expPort}/`, { waitUntil: 'networkidle' });
     await expPage.waitForTimeout(700);
     await expPage.screenshot({ path: path.join(screenshotDir, 'v11-24-exported-game-isolated.png') });
-    fs.copyFileSync(
-      path.join(screenshotDir, 'v11-24-exported-game-isolated.png'),
-      path.join(artifactDir, 'v11-24-exported-game-isolated.png')
-    );
+    if (artifactDir) {
+      fs.copyFileSync(
+        path.join(screenshotDir, 'v11-24-exported-game-isolated.png'),
+        path.join(artifactDir, 'v11-24-exported-game-isolated.png')
+      );
+    }
     await expPage.close();
   } finally {
     await new Promise((r) => expSrv.close(r));

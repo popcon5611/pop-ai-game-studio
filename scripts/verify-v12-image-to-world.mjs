@@ -9,8 +9,7 @@ const rootDir = process.cwd();
 const e2eDataDir = path.join(rootDir, 'test-results', 'e2e-v12-i2w-data');
 const testImgDir = path.join(rootDir, 'data', 'test-images', 'image-to-world');
 const shotDir = path.join(rootDir, 'data', 'screenshots', 'v12-i2w');
-const artifactDir = path.join(rootDir, 'test-results', 'artifacts');
-fs.mkdirSync(artifactDir, { recursive: true });
+const artifactDir = process.env.POP_ARTIFACT_DIR || '';
 
 fs.rmSync(e2eDataDir, { recursive: true, force: true });
 fs.mkdirSync(e2eDataDir, { recursive: true });
@@ -339,7 +338,7 @@ try {
     const compUri = await page.evaluate(() => window.__COMP_URI__);
     fs.writeFileSync(compPath, Buffer.from(compUri.replace(/^data:image\/png;base64,/, ''), 'base64'));
 
-    if (['01_pixel_village_2d.png', '04_isometric_town_25d.png', '07_photo_valley_3d.png'].includes(tc.file)) {
+    if (artifactDir && ['01_pixel_village_2d.png', '04_isometric_town_25d.png', '07_photo_valley_3d.png'].includes(tc.file)) {
       fs.copyFileSync(compPath, path.join(artifactDir, `v12_compare_${tc.file}`));
     }
 

@@ -144,7 +144,16 @@ export class Three3DRuntimeController {
       const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(width, height);
-      renderer.shadowMap.enabled = sceneSnapshot.environment3d?.shadowsEnabled ?? true;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      const vq = sceneSnapshot.visualQuality;
+      renderer.toneMapping =
+        vq?.toneMapping === 'none'
+          ? THREE.NoToneMapping
+          : vq?.toneMapping === 'reinhard'
+          ? THREE.ReinhardToneMapping
+          : THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      renderer.shadowMap.enabled = (sceneSnapshot.environment3d?.shadowsEnabled ?? true) && (vq?.shadowsEnabled ?? true);
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       parent.innerHTML = '';
       parent.appendChild(renderer.domElement);
@@ -166,7 +175,8 @@ export class Three3DRuntimeController {
       }
 
       const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 300);
-      threeScene.add(new THREE.AmbientLight(env?.ambientColor ?? '#CBD5E1', env?.ambientIntensity ?? 0.7));
+      threeScene.add(new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.55));
+      threeScene.add(new THREE.AmbientLight(env?.ambientColor ?? '#CBD5E1', env?.ambientIntensity ?? 0.6));
       const sun = new THREE.DirectionalLight(env?.sunColor ?? '#FEF3C7', env?.sunIntensity ?? 1.4);
       const sp = env?.sunPosition ?? { x: 20, y: 30, z: 15 };
       sun.position.set(sp.x, sp.y, sp.z);
@@ -181,14 +191,31 @@ export class Three3DRuntimeController {
       }
       threeScene.add(sun);
 
+      let waterMesh: THREE.Mesh | null = null;
       if (env?.waterEnabled) {
-        const water = new THREE.Mesh(
-          new THREE.PlaneGeometry(80, 80),
-          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.65 })
+        waterMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(80, 80, 12, 12),
+          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.14, metalness: 0.35, transparent: true, opacity: 0.68 })
         );
-        water.rotation.x = -Math.PI / 2;
-        water.position.y = env.waterLevel ?? -0.05;
-        threeScene.add(water);
+        waterMesh.rotation.x = -Math.PI / 2;
+        waterMesh.position.y = env.waterLevel ?? -0.05;
+        threeScene.add(waterMesh);
+      }
+
+      let ambientParticles: THREE.Points | null = null;
+      if (vq?.particlesEnabled !== false) {
+        const pCount = 90;
+        const pPos = new Float32Array(pCount * 3);
+        for (let i = 0; i < pCount; i++) {
+          pPos[i * 3] = (Math.random() - 0.5) * 56;
+          pPos[i * 3 + 1] = 1.2 + Math.random() * 12;
+          pPos[i * 3 + 2] = (Math.random() - 0.5) * 56;
+        }
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+        const pMat = new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.18, transparent: true, opacity: 0.65 });
+        ambientParticles = new THREE.Points(pGeo, pMat);
+        threeScene.add(ambientParticles);
       }
 
       const world = new RAPIER.World({ x: 0, y: sceneSnapshot.gravity || -9.81, z: 0 });
@@ -231,6 +258,16 @@ export class Three3DRuntimeController {
       const npcs3d: Array<{ entity: SceneEntity; mesh: THREE.Object3D; info: NearbyNpc3DInfo; interactRange: number }> = [];
       const winZones: Array<{ entity: SceneEntity; mesh: THREE.Object3D }> = [];
       const portals: Array<{ entity: SceneEntity; mesh: THREE.Object3D }> = [];
+      const vehicles3d: Array<{ entity: SceneEntity; mesh: THREE.Object3D; speed: number; yaw: number }> = [];
+      const pets3d: Array<{ entity: SceneEntity; mesh: THREE.Object3D; followDist: number; speed: number }> = [];
+      const animMixers: Array<{
+        mixer: THREE.AnimationMixer;
+        actions: Record<string, THREE.AnimationAction>;
+        current: string;
+        isPlayer: boolean;
+      }> = [];
+      let activeVehicle: (typeof vehicles3d)[number] | null = null;
+      let vehicleToggleCooldown = 0;
 
       const groupMap = new Map(sceneSnapshot.groups.map((g) => [g.id, g]));
       const visibleEntities = sceneSnapshot.entities.filter(
@@ -270,10 +307,36 @@ export class Three3DRuntimeController {
                   if (m.isMesh) {
                     m.castShadow = mr.castShadow ?? true;
                     m.receiveShadow = mr.receiveShadow ?? true;
+                    const hasColorAttr = Boolean(m.geometry?.attributes?.color);
+                    if (hasColorAttr && m.material) {
+                      const mats = Array.isArray(m.material) ? m.material : [m.material];
+                      for (const mat of mats) {
+                        if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshBasicMaterial) {
+                          mat.vertexColors = true;
+                          if (!mat.map) mat.color.setHex(0xffffff);
+                          mat.needsUpdate = true;
+                        }
+                      }
+                    }
                   }
                 });
                 modelCache.set(mr.modelUrl!, gltf.scene);
-                holder.add(gltf.scene.clone(true));
+                holder.add(gltf.scene);
+                if (gltf.animations && gltf.animations.length > 0) {
+                  const mixer = new THREE.AnimationMixer(gltf.scene);
+                  const actions: Record<string, THREE.AnimationAction> = {};
+                  for (const clip of gltf.animations) {
+                    actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
+                  }
+                  const idle = actions.idle ?? Object.values(actions)[0];
+                  idle?.play();
+                  animMixers.push({
+                    mixer,
+                    actions,
+                    current: idle ? (actions.idle ? 'idle' : gltf.animations[0].name.toLowerCase()) : '',
+                    isPlayer: ent.kind === 'player',
+                  });
+                }
               },
               undefined,
               () => {
@@ -357,6 +420,17 @@ export class Three3DRuntimeController {
         }
         if (ent.components.winCondition) winZones.push({ entity: ent, mesh: holder });
         if (ent.components.sceneTransition) portals.push({ entity: ent, mesh: holder });
+        if (ent.components.vehicleController || ent.properties.drivable === true || ent.tag === 'Vehicle') {
+          vehicles3d.push({ entity: ent, mesh: holder, speed: 0, yaw: (ent.rotation.y * Math.PI) / 180 });
+        }
+        if (ent.components.petFollow || ent.kind === 'pet') {
+          pets3d.push({
+            entity: ent,
+            mesh: holder,
+            followDist: ent.components.petFollow?.followDistance ?? 2.8,
+            speed: ent.components.petFollow?.moveSpeed ?? 6.0,
+          });
+        }
       }
 
       const pressedKeys = new Set<string>();
@@ -488,6 +562,97 @@ export class Three3DRuntimeController {
             playerMesh.position.set(updatedPos.x, updatedPos.y - 0.85, updatedPos.z);
             if (Math.abs(curLin.x) + Math.abs(curLin.z) > 0.1) {
               playerMesh.rotation.y = Math.atan2(curLin.x, curLin.z);
+            }
+
+            if (waterMesh) {
+              waterMesh.position.y = (env?.waterLevel ?? -0.05) + Math.sin(now * 0.002) * 0.08;
+            }
+            if (ambientParticles) {
+              ambientParticles.rotation.y += dtSec * 0.03;
+              ambientParticles.position.y = Math.sin(now * 0.0008) * 0.35;
+            }
+
+            vehicleToggleCooldown = Math.max(0, vehicleToggleCooldown - dtSec);
+            if (act && vehicleToggleCooldown <= 0) {
+              if (activeVehicle) {
+                playerBody.setTranslation(
+                  { x: activeVehicle.mesh.position.x + 2.4, y: activeVehicle.mesh.position.y + 1.0, z: activeVehicle.mesh.position.z },
+                  true
+                );
+                activeVehicle = null;
+                playerMesh.visible = true;
+                vehicleToggleCooldown = 0.45;
+              } else {
+                const cand = vehicles3d.find(
+                  (v) => Math.hypot(updatedPos.x - v.mesh.position.x, updatedPos.z - v.mesh.position.z) <= (v.entity.components.vehicleController?.enterRange ?? 4.8)
+                );
+                if (cand) {
+                  activeVehicle = cand;
+                  playerMesh.visible = false;
+                  vehicleToggleCooldown = 0.45;
+                }
+              }
+            }
+
+            if (activeVehicle) {
+              const vc = activeVehicle.entity.components.vehicleController;
+              const maxSpd = vc?.maxSpeed ?? 16;
+              const accel = vc?.acceleration ?? 12;
+              const turnSpd = vc?.turnSpeed ?? 2.4;
+              const fric = vc?.friction ?? 0.92;
+              const fwd =
+                (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp') || this.virtualInput.forward ? 1 : 0) -
+                (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown') || this.virtualInput.backward ? 1 : 0);
+              const steer =
+                (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft') || this.virtualInput.left ? 1 : 0) -
+                (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight') || this.virtualInput.right ? 1 : 0);
+              if (fwd !== 0) {
+                activeVehicle.speed = Math.max(-maxSpd * 0.5, Math.min(maxSpd, activeVehicle.speed + fwd * accel * dtSec));
+              } else {
+                activeVehicle.speed *= Math.pow(fric, dtSec * 60);
+              }
+              if (Math.abs(activeVehicle.speed) > 0.25 && steer !== 0) {
+                activeVehicle.yaw += steer * turnSpd * dtSec * (activeVehicle.speed >= 0 ? 1 : -1);
+              }
+              activeVehicle.mesh.position.x += Math.sin(activeVehicle.yaw) * activeVehicle.speed * dtSec;
+              activeVehicle.mesh.position.z += Math.cos(activeVehicle.yaw) * activeVehicle.speed * dtSec;
+              activeVehicle.mesh.rotation.y = activeVehicle.yaw;
+              playerBody.setTranslation(
+                { x: activeVehicle.mesh.position.x, y: activeVehicle.mesh.position.y + 0.9, z: activeVehicle.mesh.position.z },
+                true
+              );
+              yaw = activeVehicle.yaw + Math.PI;
+            }
+
+            for (const pet of pets3d) {
+              const dx = updatedPos.x - pet.mesh.position.x;
+              const dz = updatedPos.z - pet.mesh.position.z;
+              const d = Math.hypot(dx, dz);
+              if (d > pet.followDist) {
+                const step = Math.min(d - pet.followDist, pet.speed * dtSec);
+                pet.mesh.position.x += (dx / d) * step;
+                pet.mesh.position.z += (dz / d) * step;
+                pet.mesh.rotation.y = Math.atan2(dx, dz);
+              }
+            }
+
+            // V2.1 Live GLB Skeletal Animation Blending
+            const hSpeed = Math.hypot(curLin.x, curLin.z);
+            const atkNow = pressedKeys.has('KeyJ') || pressedKeys.has('KeyF') || this.virtualInput.attack;
+            const desiredAnim = atkNow && animMixers.some((m) => m.isPlayer && m.actions.attack)
+              ? 'attack'
+              : hSpeed > 7.2
+              ? 'run'
+              : hSpeed > 0.35
+              ? 'walk'
+              : 'idle';
+            for (const am of animMixers) {
+              if (am.isPlayer && desiredAnim !== am.current && am.actions[desiredAnim]) {
+                am.actions[am.current]?.fadeOut(0.15);
+                am.actions[desiredAnim].reset().fadeIn(0.15).play();
+                am.current = desiredAnim;
+              }
+              am.mixer.update(dtSec);
             }
 
             // Camera Follow Modes

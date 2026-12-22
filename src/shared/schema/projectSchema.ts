@@ -251,6 +251,54 @@ export const EntityComponentsSchema = z.object({
       interactRange: z.number().positive().default(92),
     })
     .optional(),
+  // V1.5+ One-Click Asset Components
+  vehicleController: z
+    .object({
+      vehicleType: z.enum(['car', 'bike', 'plane', 'spaceship', 'boat']).default('car'),
+      maxSpeed: z.number().positive().default(14),
+      acceleration: z.number().positive().default(10),
+      turnSpeed: z.number().positive().default(2.4),
+      friction: z.number().min(0).max(1).default(0.92),
+      enterRange: z.number().positive().default(3.5),
+      cameraZoom: z.number().positive().default(1),
+    })
+    .optional(),
+  weaponEquip: z
+    .object({
+      weaponNameTh: z.string().max(120).default('อาวุธ'),
+      damageBonus: z.number().int().min(1).default(1),
+      attackRange: z.number().positive().default(88),
+      attackCooldownMs: z.number().int().min(100).default(320),
+      equipSlot: z.enum(['main_hand', 'off_hand']).default('main_hand'),
+    })
+    .optional(),
+  petFollow: z
+    .object({
+      followDistance: z.number().positive().default(64),
+      moveSpeed: z.number().positive().default(180),
+      bonusStat: z.string().max(60).default('luck'),
+      labelTh: z.string().max(120).default('สัตว์เลี้ยงคู่หู'),
+    })
+    .optional(),
+  resourceNode: z
+    .object({
+      resourceType: z.enum(['wood', 'stone', 'ore', 'crystal', 'crop']).default('wood'),
+      hitsRequired: z.number().int().min(1).default(2),
+      yieldItemId: z.string().max(80).optional(),
+      yieldAmount: z.number().int().min(1).default(1),
+      respawnSec: z.number().min(0).default(0),
+    })
+    .optional(),
+  buildingMeta: z
+    .object({
+      buildingType: z.string().max(80).default('house'),
+      floors: z.number().int().min(1).max(20).default(1),
+      hasInterior: z.boolean().default(false),
+      interiorSceneId: z.string().max(80).optional(),
+      generatedFrom: z.enum(['image', 'ai_estimated', 'placeholder']).default('ai_estimated'),
+      viewCount: z.number().int().min(0).default(1),
+    })
+    .optional(),
 });
 export type EntityComponents = z.infer<typeof EntityComponentsSchema>;
 
@@ -309,6 +357,7 @@ export const Terrain3DSchema = z
     heights: z.array(z.number().finite().min(-20).max(50)).default([]),
     baseColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#2E5945'),
     peakColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#64748B'),
+    albedoTextureUrl: z.string().max(300).optional(),
     seed: z.number().int().optional(),
   })
   .superRefine((t, ctx) => {
@@ -379,6 +428,21 @@ export const SceneAudioSchema = z.object({
 });
 export type SceneAudio = z.infer<typeof SceneAudioSchema>;
 
+export const VisualQualitySchema = z.object({
+  lightingEnabled: z.boolean().default(true),
+  shadowsEnabled: z.boolean().default(true),
+  particlesEnabled: z.boolean().default(true),
+  parallaxEnabled: z.boolean().default(true),
+  waterShimmer: z.boolean().default(true),
+  cameraShake: z.boolean().default(true),
+  pixelPerfect: z.boolean().default(false),
+  toneMapping: z.enum(['none', 'aces', 'reinhard']).default('aces'),
+  bloomStrength: z.number().min(0).max(2).default(0.25),
+  fogDensity: z.number().min(0).max(1).default(0.3),
+  dayNightSpeed: z.number().min(0).max(10).default(0),
+});
+export type VisualQuality = z.infer<typeof VisualQualitySchema>;
+
 export const SceneDefinitionSchema = z.object({
   id: z.string().regex(STABLE_ID_REGEX),
   name: z.string().min(1).max(120),
@@ -396,6 +460,7 @@ export const SceneDefinitionSchema = z.object({
   tilemap2d: Tilemap2DSchema.optional(),
   terrain3d: Terrain3DSchema.optional(),
   worldAtmosphere: WorldAtmosphereSchema.optional(),
+  visualQuality: VisualQualitySchema.optional(),
   audio: SceneAudioSchema.optional(),
   entities: z.array(SceneEntitySchema).default([]),
 }).superRefine((scene, ctx) => {
@@ -647,6 +712,7 @@ export const ProjectSettingsSchema = z.object({
     })
     .default({ width: 1280, height: 720 }),
   qualityTier: z.enum(['auto', 'low', 'medium', 'high']).default('auto'),
+  graphicsPreset: z.enum(['auto', 'low', 'medium', 'high', 'ultra', 'custom']).optional(),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 

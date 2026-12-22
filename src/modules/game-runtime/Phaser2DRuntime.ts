@@ -205,6 +205,23 @@ export class Phaser2DRuntimeController {
             );
           }
 
+          // V1.6 Dynamic Lighting / Day-Night Tint Overlay
+          const vq = sceneSnapshot.visualQuality;
+          const timeOfDay = sceneSnapshot.worldAtmosphere?.timeOfDay ?? 'day';
+          if (vq?.lightingEnabled !== false && timeOfDay !== 'day') {
+            const tintColor = timeOfDay === 'night' ? 0x0f172a : timeOfDay === 'sunset' ? 0xf97316 : 0xfde68a;
+            const tintAlpha = timeOfDay === 'night' ? 0.34 : timeOfDay === 'sunset' ? 0.18 : 0.12;
+            const overlay = this.add.rectangle(
+              sceneSnapshot.worldWidth / 2,
+              sceneSnapshot.worldHeight / 2,
+              sceneSnapshot.worldWidth * 2,
+              sceneSnapshot.worldHeight * 2,
+              tintColor,
+              tintAlpha
+            );
+            overlay.setDepth(9999);
+          }
+
           const groupMap = new Map(sceneSnapshot.groups.map((g) => [g.id, g]));
           const visibleEntities = sceneSnapshot.entities
             .filter((e) => {
@@ -336,9 +353,12 @@ export class Phaser2DRuntimeController {
             const body = sprite.body as Phaser.Physics.Arcade.Body;
             const pb = ent.components.physicsBody;
             const col = ent.components.collider;
+            const hasAnyYSort = visibleEntities.some(
+              (e) => e.properties?.ySort === true || e.tag === 'DepthOccluder'
+            );
             const isYSort =
-              sceneSnapshot.dimension === '2.5D' &&
-              (ent.kind === 'player' || ent.properties?.ySort === true || ent.tag === 'DepthOccluder');
+              Boolean(ent.properties?.ySort === true || ent.tag === 'DepthOccluder') ||
+              (hasAnyYSort && (ent.kind === 'player' || Boolean(ent.components.playerController)));
             if (isYSort) {
               this.ySortedSprites.push(sprite);
             }
@@ -349,8 +369,14 @@ export class Phaser2DRuntimeController {
               body.setCollideWorldBounds(pb?.collideWorldBounds ?? true);
               body.setAllowGravity(Boolean(pb?.useGravity));
               body.setBounce(pb?.bounce ?? 0);
+              const feetRatio = Number(ent.properties?.feetColliderRatio ?? 0);
               if (col?.width && col?.height) {
                 body.setSize(col.width, col.height, true);
+              } else if (isYSort && feetRatio > 0 && sprite.width > 0 && sprite.height > 0) {
+                const footW = Math.max(12, sprite.width * 0.55);
+                const footH = Math.max(10, sprite.height * feetRatio);
+                body.setSize(footW, footH, false);
+                body.setOffset((sprite.width - footW) * 0.5, sprite.height - footH);
               }
               if (ent.components.cameraFollow?.enabled !== false) {
                 const lerp = ent.components.cameraFollow?.lerp ?? 0.15;
@@ -370,12 +396,26 @@ export class Phaser2DRuntimeController {
               body.setAllowGravity(false);
               body.setImmovable(true);
               if (isYSort && col && !col.isTrigger && sprite.width > 0 && sprite.height > 0) {
-                const ratioX = w / sprite.width;
-                const ratioY = h / sprite.height;
-                const footW = (col.width || w * 0.65) / ratioX;
-                const footH = Math.max(10, (h * 0.35) / ratioY);
-                body.setSize(footW, footH, false);
-                body.setOffset((sprite.width - footW) * 0.5, sprite.height - footH);
+                const hasRel =
+                  typeof ent.properties?.colliderRelW === 'number' &&
+                  typeof ent.properties?.colliderRelH === 'number';
+                if (hasRel) {
+                  const rx = Number(ent.properties?.colliderRelX ?? 0.3);
+                  const ry = Number(ent.properties?.colliderRelY ?? 0.76);
+                  const rw = Number(ent.properties?.colliderRelW ?? 0.4);
+                  const rh = Number(ent.properties?.colliderRelH ?? 0.24);
+                  const footW = Math.max(8, sprite.width * rw);
+                  const footH = Math.max(8, sprite.height * rh);
+                  body.setSize(footW, footH, false);
+                  body.setOffset(sprite.width * rx, sprite.height * ry);
+                } else {
+                  const ratioX = w / sprite.width;
+                  const ratioY = h / sprite.height;
+                  const footW = (col.width || w * 0.65) / ratioX;
+                  const footH = Math.max(10, (h * 0.35) / ratioY);
+                  body.setSize(footW, footH, false);
+                  body.setOffset((sprite.width - footW) * 0.5, sprite.height - footH);
+                }
               }
             }
 
@@ -709,7 +749,58 @@ export class Phaser2DRuntimeController {
 
           for (const ys of this.ySortedSprites) {
             if (ys.active) {
-              ys.setDepth(100 + Math.round(ys.y + ys.displayHeight * 0.5));
+              const entData = ys.getData('entity') as SceneEntity | undefined;
+              const ratio = Number(entData?.properties?.anchorYRatio ?? 1.0);
+              const anchorY = ys.y + (ratio - 0.5) * ys.displayHeight;
+              ys.setDepth(100 + Math.round(anchorY));
+            }
+          }
+
+          // Expose live Smart 2D Y-sort & base-collider telemetry for verification
+          if (this.playerSprite && this.ySortedSprites.length > 0) {
+            const pBody = this.playerSprite.body as Phaser.Physics.Arcade.Body | null;
+            const occluders = this.ySortedSprites
+              .filter((s) => s.active && s !== this.playerSprite)
+              .map((s) => {
+                const entData = s.getData('entity') as SceneEntity | undefined;
+                const b = s.body as Phaser.Physics.Arcade.Body | null;
+                const ratio = Number(entData?.properties?.anchorYRatio ?? 0.9);
+                return {
+                  name: entData?.name ?? 'obj',
+                  x: Math.round(s.x),
+                  y: Math.round(s.y),
+                  anchorY: Math.round(s.y + (ratio - 0.5) * s.displayHeight),
+                  depth: s.depth,
+                  colliderBounds: b
+                    ? { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
+                    : null,
+                };
+              });
+            (window as unknown as { __POP_SMART2D_DEBUG__?: unknown }).__POP_SMART2D_DEBUG__ = {
+              playerPos: { x: Math.round(this.playerSprite.x), y: Math.round(this.playerSprite.y) },
+              playerDepth: this.playerSprite.depth,
+              playerCollider: pBody
+                ? { x: Math.round(pBody.x), y: Math.round(pBody.y), w: Math.round(pBody.width), h: Math.round(pBody.height) }
+                : null,
+              occluders,
+            };
+          }
+
+          // V1.5 2D Pet Follow
+          if (this.playerSprite) {
+            const pEnt = this.ySortedSprites.find((s) => s.active && (s.getData('entity') as SceneEntity | undefined)?.components.petFollow);
+            if (pEnt) {
+              const entData = pEnt.getData('entity') as SceneEntity;
+              const dist = entData.components.petFollow?.followDistance ?? 64;
+              const spd = entData.components.petFollow?.moveSpeed ?? 180;
+              const dx = this.playerSprite.x - pEnt.x;
+              const dy = this.playerSprite.y - pEnt.y;
+              const d = Math.hypot(dx, dy);
+              if (d > dist) {
+                const step = Math.min(d - dist, (spd * delta) / 1000);
+                pEnt.x += (dx / d) * step;
+                pEnt.y += (dy / d) * step;
+              }
             }
           }
         }
@@ -743,6 +834,7 @@ export class Phaser2DRuntimeController {
       width: 1280,
       height: 720,
       backgroundColor: sceneSnapshot.backgroundColor || '#0B0D17',
+      pixelArt: Boolean(sceneSnapshot.visualQuality?.pixelPerfect),
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,

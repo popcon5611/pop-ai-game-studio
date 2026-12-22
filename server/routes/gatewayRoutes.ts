@@ -14,6 +14,23 @@ import type { ConcurrencyLockService } from '../services/concurrencyLockService.
 import type { GatewayAuthService } from '../services/gatewayAuthService.js';
 import type { StudioToolRegistry } from '../services/studioToolRegistry.js';
 import type { ImageToWorldService } from '../services/imageToWorldService.js';
+import type { UniversalImageService, UniversalImageUploadInput } from '../services/universalImageService.js';
+import type { OneClickPipelineService, StartOneClickInput } from '../services/oneClickPipelineService.js';
+import type { ProjectService } from '../services/projectService.js';
+import type { AutoRefinementService } from '../services/autoRefinementService.js';
+import type { NaturalEditService } from '../services/naturalEditService.js';
+import type {
+  Smart2DExtractedLayer,
+  Smart2DObjectRegion,
+  Smart2DPerspective,
+  Smart2DService,
+} from '../services/smart2dService.js';
+import { probeHardwareProfile } from '../services/hardwareProbeService.js';
+import { probeAllAssetAdapters } from '../services/assetAdapterService.js';
+import { decodeImageBufferToRgba } from '../services/imageDecoderService.js';
+import { analyzeImageToUiScreen } from '../../src/shared/ui/imageToUiAnalyzer.js';
+import { runVisualQualityAudit } from '../../src/shared/audit/visualQualityAudit.js';
+import { getStudioVersion } from '../services/appVersion.js';
 import type {
   ColorClassificationRule,
   ImageStyleHint,
@@ -30,6 +47,12 @@ export interface GatewayRouterDeps {
   mcpProtocol: McpProtocolHandler;
   aiService: AiProviderService;
   imageToWorldService: ImageToWorldService;
+  universalImageService?: UniversalImageService;
+  oneClickPipelineService?: OneClickPipelineService;
+  autoRefinementService?: AutoRefinementService;
+  naturalEditService?: NaturalEditService;
+  projectService?: ProjectService;
+  smart2dService?: Smart2DService;
 }
 
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
@@ -75,7 +98,7 @@ export async function handleGatewayRequest(
       sendJson(res, 200, {
         ok: true,
         server: 'pop-ai-game-studio-mcp',
-        version: '1.1.0',
+        version: getStudioVersion(),
         transport: 'streamable-http',
         endpoint: `http://${deps.host}:${deps.port}/mcp`,
         agentId: auth.agentId,
@@ -131,7 +154,7 @@ export async function handleGatewayRequest(
   // ---- Gateway Management Routes (UI or Admin Token) ----
   if (pathname === '/api/v1/gateway/mcp-status' && method === 'GET') {
     sendJson(res, 200, {
-      studioVersion: '1.1.0',
+      studioVersion: getStudioVersion(),
       loopbackOnly: true,
       httpMcpUrl: `http://${deps.host}:${deps.port}/mcp`,
       localApiUrl: `http://${deps.host}:${deps.port}/api/v1/gateway`,
@@ -491,6 +514,151 @@ export async function handleGatewayRequest(
       labelTh?: string;
     }>(req);
     sendJson(res, 200, deps.imageToWorldService.linkScenes(body));
+    return true;
+  }
+
+  // ---- Smart 2D Image-to-Game Routes ----
+  if (pathname === '/api/v1/smart2d/capabilities' && method === 'GET') {
+    if (!deps.smart2dService) throw new HttpError(501, 'Smart2DService ยังไม่พร้อม');
+    sendJson(res, 200, deps.smart2dService.getCapabilities());
+    return true;
+  }
+
+  if (pathname === '/api/v1/smart2d/analyze' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.smart2dService) throw new HttpError(501, 'Smart2DService ยังไม่พร้อม');
+    const body = await readJsonBody<{
+      imageBase64: string;
+      perspectiveOverride?: Smart2DPerspective | null;
+    }>(req, 20 * 1024 * 1024);
+    sendJson(res, 200, deps.smart2dService.analyzeImage(body));
+    return true;
+  }
+
+  if (pathname === '/api/v1/smart2d/segment-click' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.smart2dService) throw new HttpError(501, 'Smart2DService ยังไม่พร้อม');
+    const body = await readJsonBody<{
+      imageBase64: string;
+      clickX: number;
+      clickY: number;
+      objectTypeHint?: string;
+    }>(req, 20 * 1024 * 1024);
+    sendJson(res, 200, deps.smart2dService.segmentClickAndInpaint(body));
+    return true;
+  }
+
+  if (pathname === '/api/v1/smart2d/build-scene' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.smart2dService) throw new HttpError(501, 'Smart2DService ยังไม่พร้อม');
+    const body = await readJsonBody<{
+      projectId: string;
+      confirmed: boolean;
+      perspective: Smart2DPerspective;
+      width: number;
+      height: number;
+      originalImageBase64: string;
+      currentBgBase64: string;
+      objects: Smart2DObjectRegion[];
+      extractedLayers: Smart2DExtractedLayer[];
+      spawnPoint: { x: number; y: number };
+    }>(req, 40 * 1024 * 1024);
+    sendJson(res, 200, deps.smart2dService.buildConfirmedScene(body));
+    return true;
+  }
+
+  // ---- V1.4+ One-Click Image-to-Game Routes ----
+  if (pathname === '/api/v1/one-click/classify' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.universalImageService) throw new HttpError(501, 'UniversalImageService ยังไม่พร้อม');
+    const body = await readJsonBody<{ images: UniversalImageUploadInput[] }>(req, 32 * 1024 * 1024);
+    sendJson(res, 200, await deps.universalImageService.analyzeBatchImages(body.images ?? []));
+    return true;
+  }
+
+  if (pathname === '/api/v1/one-click/create-game' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.oneClickPipelineService) throw new HttpError(501, 'OneClickPipelineService ยังไม่พร้อม');
+    const body = await readJsonBody<StartOneClickInput>(req, 36 * 1024 * 1024);
+    const job = await deps.oneClickPipelineService.startOneClickJob(body);
+    sendJson(res, 201, { job });
+    return true;
+  }
+
+  if (pathname === '/api/v1/one-click/jobs' && method === 'GET') {
+    assertUiClientHeader(req);
+    if (!deps.oneClickPipelineService) throw new HttpError(501, 'OneClickPipelineService ยังไม่พร้อม');
+    sendJson(res, 200, { jobs: deps.oneClickPipelineService.listJobs() });
+    return true;
+  }
+
+  const ocJobMatch = pathname.match(/^\/api\/v1\/one-click\/jobs\/([^/]+)(?:\/(cancel|pause|resume))?$/);
+  if (ocJobMatch && deps.oneClickPipelineService) {
+    assertUiClientHeader(req);
+    const jobId = decodeURIComponent(ocJobMatch[1]);
+    const action = ocJobMatch[2];
+    if (!action && method === 'GET') {
+      sendJson(res, 200, { job: deps.oneClickPipelineService.getJob(jobId) });
+      return true;
+    }
+    if (method === 'POST' && action === 'cancel') {
+      sendJson(res, 200, { job: deps.oneClickPipelineService.cancelJob(jobId) });
+      return true;
+    }
+    if (method === 'POST' && action === 'pause') {
+      sendJson(res, 200, { job: deps.oneClickPipelineService.pauseJob(jobId) });
+      return true;
+    }
+    if (method === 'POST' && action === 'resume') {
+      sendJson(res, 200, { job: deps.oneClickPipelineService.resumeJob(jobId) });
+      return true;
+    }
+  }
+
+  if (pathname === '/api/v1/one-click/audit' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.projectService) throw new HttpError(501, 'ProjectService ยังไม่พร้อม');
+    const body = await readJsonBody<{ projectId: string; sceneId?: string }>(req);
+    const project = deps.projectService.openProject(body.projectId);
+    sendJson(res, 200, { audit: runVisualQualityAudit(project, body.sceneId) });
+    return true;
+  }
+
+  if (pathname === '/api/v1/system/hardware' && method === 'GET') {
+    assertUiClientHeader(req);
+    sendJson(res, 200, probeHardwareProfile());
+    return true;
+  }
+
+  if (pathname === '/api/v1/ai/asset-adapters' && method === 'GET') {
+    assertUiClientHeader(req);
+    sendJson(res, 200, await probeAllAssetAdapters());
+    return true;
+  }
+
+  if (pathname === '/api/v1/one-click/refine' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.autoRefinementService) throw new HttpError(501, 'AutoRefinementService ยังไม่พร้อม');
+    const body = await readJsonBody<{ projectId: string; maxRounds?: number; sceneId?: string }>(req);
+    sendJson(res, 200, deps.autoRefinementService.refineProject(body.projectId, { maxRounds: body.maxRounds, sceneId: body.sceneId }));
+    return true;
+  }
+
+  if (pathname === '/api/v1/one-click/image-to-ui' && method === 'POST') {
+    assertUiClientHeader(req);
+    const body = await readJsonBody<{ imageBase64: string; screenNameTh?: string; mimeType?: string }>(req, 15 * 1024 * 1024);
+    const idx = (body.imageBase64 || '').indexOf('base64,');
+    const b64 = idx >= 0 ? body.imageBase64.slice(idx + 7) : body.imageBase64;
+    const grid = await decodeImageBufferToRgba(Buffer.from(b64, 'base64'), body.mimeType || 'image/png');
+    sendJson(res, 200, analyzeImageToUiScreen(grid, body.screenNameTh));
+    return true;
+  }
+
+  if (pathname === '/api/v1/ai/natural-edit' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.naturalEditService) throw new HttpError(501, 'NaturalEditService ยังไม่พร้อม');
+    const body = await readJsonBody<{ projectId: string; instruction: string; sceneId?: string }>(req);
+    sendJson(res, 200, deps.naturalEditService.applyNaturalLanguageEdit(body.projectId, body.instruction, body.sceneId));
     return true;
   }
 

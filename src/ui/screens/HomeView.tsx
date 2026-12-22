@@ -1,4 +1,4 @@
-import { FolderOpen, Layers, Plus, ShieldCheck, Sparkles } from 'lucide-react';
+import { FolderOpen, Layers, Plus, ShieldCheck, Sparkles, Wand2 } from 'lucide-react';
 import { useStudio } from '../../core/state/StudioContext.js';
 
 export function HomeView() {
@@ -32,7 +32,11 @@ export function HomeView() {
         </p>
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
-          <button className="btn btn-primary" data-testid="home-btn-new-game" onClick={() => setScreen('new-game')}>
+          <button className="btn btn-primary" data-testid="home-btn-one-click" onClick={() => setScreen('create-from-images')}>
+            <Wand2 size={16} />
+            {isTh ? 'สร้างเกมจากรูปภาพ (One-Click)' : 'Create Game from Images'}
+          </button>
+          <button className="btn" data-testid="home-btn-new-game" onClick={() => setScreen('new-game')}>
             <Plus size={16} />
             {isTh ? 'สร้างเกมใหม่' : 'Create New Game'}
           </button>

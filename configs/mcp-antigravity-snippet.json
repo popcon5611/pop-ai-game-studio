@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "pop_ai_game_studio": {
+      "command": "node",
+      "args": [
+        "--no-warnings=ExperimentalWarning",
+        "<STUDIO_INSTALL_DIR>/dist-server/server/mcp/mcpStdioEntry.js"
+      ],
+      "env": {
+        "POP_STUDIO_STDIO_LOCAL": "1",
+        "POP_STUDIO_ROOT_DIR": "<STUDIO_INSTALL_DIR>",
+        "POP_STUDIO_AGENT_ID": "agent_neon"
+      }
+    }
+  }
+}

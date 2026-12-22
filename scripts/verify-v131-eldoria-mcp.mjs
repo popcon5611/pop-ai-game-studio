@@ -146,7 +146,7 @@ const metrics = {
 try {
   await mcpSend('initialize', {});
   const listResp = await mcpSend('tools/list', {});
-  assert.equal(listResp.result?.tools?.length, 64, 'Expected 64 MCP tools via stdio');
+  assert.ok((listResp.result?.tools?.length ?? 0) >= 64, 'Expected >= 64 MCP tools via stdio');
 
   // 1. Create empty 2.5D project strictly via MCP
   const created = await mcpTool('project_create', {

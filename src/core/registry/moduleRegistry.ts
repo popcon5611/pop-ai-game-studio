@@ -12,6 +12,16 @@ export const STUDIO_SCREENS: SubsystemMetadata[] = [
     descriptionEn: 'Start new games, resume recent projects, and monitor local-first health.',
   },
   {
+    key: 'one-click-creator',
+    screenId: 'create-from-images',
+    titleTh: 'สร้างเกมจากรูปภาพ',
+    titleEn: 'Image to Game',
+    status: 'active',
+    milestone: 'V1.4',
+    descriptionTh: 'โยนรูปเดียวหรือหลายรูป ระบบวิเคราะห์ จัดหมวดหมู่ 20 ประเภท สร้างโลก ตัวละคร UI และเสียงให้เล่นได้ทันที',
+    descriptionEn: 'Drop one or many images to auto-classify and build a playable 2D/2.5D/3D game in one click.',
+  },
+  {
     key: 'project-manager',
     screenId: 'projects',
     titleTh: 'คลังโปรเจกต์',

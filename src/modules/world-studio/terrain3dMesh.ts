@@ -33,8 +33,22 @@ export function buildTerrain3DMesh(
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
+  let mapTex: ThreeTypes.Texture | null = null;
+  if (terrain.albedoTextureUrl) {
+    try {
+      const loader = new THREE.TextureLoader();
+      mapTex = loader.load(terrain.albedoTextureUrl);
+      mapTex.colorSpace = THREE.SRGBColorSpace;
+      mapTex.wrapS = THREE.ClampToEdgeWrapping;
+      mapTex.wrapT = THREE.ClampToEdgeWrapping;
+    } catch {
+      mapTex = null;
+    }
+  }
+
   const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+    map: mapTex,
+    vertexColors: !mapTex,
     roughness: 0.88,
     metalness: 0.04,
   });

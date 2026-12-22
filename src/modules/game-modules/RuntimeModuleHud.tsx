@@ -18,7 +18,17 @@ import {
   useInventoryItem,
 } from '../../shared/modules/moduleRuntimeEngine.js';
 
-export function RuntimeModuleHud({ project }: { project: GameProject }) {
+export function RuntimeModuleHud({
+  project,
+  liveScore,
+  liveHp,
+  liveMaxHp,
+}: {
+  project: GameProject;
+  liveScore?: number;
+  liveHp?: number;
+  liveMaxHp?: number;
+}) {
   const enabledKeys = useMemo(
     () => new Set(project.modules.filter((m) => m.enabled).map((m) => m.moduleKey)),
     [project.modules]
@@ -81,9 +91,9 @@ export function RuntimeModuleHud({ project }: { project: GameProject }) {
       {customHudWidgets.map((w) => {
         const boundVal =
           w.bindingKey === 'hp'
-            ? `${logicState.hp}/${logicState.maxHp}`
+            ? `${liveHp ?? logicState.hp}/${liveMaxHp ?? logicState.maxHp}`
             : w.bindingKey === 'score'
-              ? String(logicState.score)
+              ? String(liveScore ?? logicState.score)
               : w.bindingKey === 'gold'
                 ? String(session.gold)
                 : w.bindingKey === 'level'
@@ -186,7 +196,7 @@ export function RuntimeModuleHud({ project }: { project: GameProject }) {
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 4, marginBottom: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
             <button type="button" className={`btn btn-sm ${tab === 'bag' ? 'btn-primary' : ''}`} onClick={() => setTab('bag')}>
               กระเป๋า ({session.inventory.length})
             </button>

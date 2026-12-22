@@ -229,6 +229,48 @@ function isWalkableClass(cls: SemanticCellClass): boolean {
   return cls === 'ground' || cls === 'road' || cls === 'interactive';
 }
 
+function refineCluster3dAsset(
+  cl: ImageClusterObject,
+  lighting: ExtractedLightingInfo,
+  index: number
+): { assetId: string; modelUrl: string; scale: number } {
+  const scale = Number(Math.max(0.85, Math.min(1.85, 0.75 + Math.sqrt(cl.cellCount) * 0.22)).toFixed(2));
+  const spanW = cl.maxCol - cl.minCol + 1;
+  const spanH = cl.maxRow - cl.minRow + 1;
+  const isSquareish = Math.abs(spanW - spanH) <= 1;
+
+  if (cl.cls === 'building') {
+    if (cl.cellCount >= 9) return { assetId: 'ast3d_fantasy_cottage', modelUrl: '/builtin-models/fantasy_cottage.glb', scale };
+    if (cl.cellCount >= 4) return { assetId: 'ast3d_market_shop', modelUrl: '/builtin-models/market_shop_stall.glb', scale };
+    if (lighting.timeOfDay === 'night' || lighting.timeOfDay === 'sunset') {
+      return { assetId: 'ast3d_street_lantern', modelUrl: '/builtin-models/street_lantern_3d.glb', scale };
+    }
+    return isSquareish
+      ? { assetId: 'ast3d_stone_well', modelUrl: '/builtin-models/stone_well_3d.glb', scale }
+      : { assetId: 'ast3d_wooden_barrel', modelUrl: '/builtin-models/wooden_barrel_3d.glb', scale };
+  }
+  if (cl.cls === 'tree') {
+    return lighting.timeOfDay === 'night' || lighting.weather === 'mist' || cl.avgDepth > 0.68
+      ? { assetId: 'ast3d_pine_tree', modelUrl: '/builtin-models/pine_tree_3d.glb', scale }
+      : { assetId: 'ast3d_oak_tree', modelUrl: '/builtin-models/oak_tree_3d.glb', scale };
+  }
+  if (cl.cls === 'mountain') {
+    return cl.cellCount >= 5
+      ? { assetId: 'ast3d_mountain_peak', modelUrl: '/builtin-models/mountain_peak_3d.glb', scale }
+      : { assetId: 'ast3d_mossy_boulder', modelUrl: '/builtin-models/mossy_boulder_3d.glb', scale };
+  }
+  if (cl.cls === 'interactive') {
+    const picks = [
+      { assetId: 'ast3d_crystal_gold', modelUrl: '/builtin-models/crystal_cluster_gold.glb' },
+      { assetId: 'ast3d_crystal_cyan', modelUrl: '/builtin-models/crystal_cluster_cyan.glb' },
+      { assetId: 'ast3d_treasure_chest', modelUrl: '/builtin-models/treasure_chest_3d.glb' },
+    ];
+    const p = picks[index % picks.length];
+    return { ...p, scale: Math.min(1.25, scale) };
+  }
+  return { assetId: cl.matched3dAssetId, modelUrl: cl.matched3dModelUrl, scale };
+}
+
 function getAssetsForClass(cls: SemanticCellClass): { asset2d: string; asset3d: string; asset3dId: string } {
   switch (cls) {
     case 'tree':
@@ -677,7 +719,10 @@ export function buildPlayableSceneFromImageAnalysis(
 
   if (options.mode === '3D') {
     const terrainSize = options.terrainSize3d ?? 64;
-    const terrain3d = buildTerrain3DFromDepthMap(analysis, terrainSize, options.terrainHeightScale ?? 7.5);
+    const terrain3d = buildTerrain3DFromDepthMap(analysis, terrainSize, options.terrainHeightScale ?? 4.2);
+    if (options.sourceImageUrl) {
+      terrain3d.albedoTextureUrl = options.sourceImageUrl;
+    }
     const entities: SceneEntity[] = [];
 
     const to3DCoord = (col: number, row: number) => {
@@ -720,9 +765,11 @@ export function buildPlayableSceneFromImageAnalysis(
 
     // Place real 3D GLB assets for detected clusters (capped at 28 for GTX 1060 60 FPS)
     const solidOrInteractive = analysis.clusters.filter((cl) => cl.cls !== 'water').slice(0, 28);
+    let interactiveIdx = 0;
     for (const cl of solidOrInteractive) {
       const pos = to3DCoord(cl.centroidCol, cl.centroidRow);
       const isInteractive = cl.cls === 'interactive';
+      const refined = refineCluster3dAsset(cl, analysis.lighting, isInteractive ? interactiveIdx++ : 0);
       entities.push({
         id: makeStableId('ent'),
         name: `I2W_${cl.cls}_${cl.id.slice(-4)}`,
@@ -733,14 +780,14 @@ export function buildPlayableSceneFromImageAnalysis(
         color: isInteractive ? '#FBBF24' : '#22C55E',
         position: { x: pos.x, y: isInteractive ? pos.y + 0.7 : pos.y, z: pos.z },
         rotation: { x: 0, y: 0, z: 0 },
-        scale: { x: 1, y: 1, z: 1 },
+        scale: { x: refined.scale, y: refined.scale, z: refined.scale },
         width: 1,
         height: 1,
         zIndex: 10,
         groupId: null,
         parentId: null,
         components: {
-          meshRenderer: { assetId: cl.matched3dAssetId, modelUrl: cl.matched3dModelUrl, castShadow: true, receiveShadow: true },
+          meshRenderer: { assetId: refined.assetId, modelUrl: refined.modelUrl, castShadow: true, receiveShadow: true },
           material3d: { color: '#FFFFFF', metalness: 0.15, roughness: 0.7, emissive: isInteractive ? '#F59E0B' : '#000000', emissiveIntensity: isInteractive ? 0.35 : 0, opacity: 1 },
           ...(isInteractive
             ? {
@@ -748,11 +795,11 @@ export function buildPlayableSceneFromImageAnalysis(
                 collectible: { points: 25, healAmount: 0, requiredForWin: false },
               }
             : {
-                collider3d: { shape: 'box', isTrigger: false, size: { x: 2.2, y: 2.8, z: 2.2 }, radius: 1, height: 2 },
+                collider3d: { shape: 'box', isTrigger: false, size: { x: 2.2 * refined.scale, y: 2.8 * refined.scale, z: 2.2 * refined.scale }, radius: 1, height: 2 },
                 rigidbody3d: { bodyType: 'static', mass: 1, useGravity: false, friction: 0.8, restitution: 0, lockRotations: true },
               }),
         },
-        properties: { semanticClass: cl.cls, avgDepth: cl.avgDepth },
+        properties: { semanticClass: cl.cls, avgDepth: cl.avgDepth, autoScale: refined.scale },
       });
     }
 

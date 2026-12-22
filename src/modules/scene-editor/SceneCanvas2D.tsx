@@ -192,11 +192,41 @@ export function SceneCanvas2D({
           ctx.fillRect(-w / 2, -h / 2, w, h);
         }
       } else {
-        ctx.fillStyle = `${ent.color}55`;
-        ctx.strokeStyle = ent.color;
+        const isAutoCol = !sr?.textureUrl && Boolean(ent.components.collider && !ent.components.collider.isTrigger);
+        ctx.fillStyle = isAutoCol ? 'rgba(239,68,68,0.18)' : `${ent.color}55`;
+        ctx.strokeStyle = isAutoCol ? 'rgba(239,68,68,0.65)' : ent.color;
         ctx.lineWidth = 2 / zoom;
+        if (isAutoCol) ctx.setLineDash([6 / zoom, 4 / zoom]);
         ctx.fillRect(-w / 2, -h / 2, w, h);
         ctx.strokeRect(-w / 2, -h / 2, w, h);
+        if (isAutoCol) {
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(252,165,165,0.85)';
+          ctx.font = `600 ${Math.max(9, Math.round(10 / zoom))}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('COL', 0, 0);
+        }
+      }
+
+      // 2.5D Depth Occluder lower-35% footprint collider overlay
+      if (
+        scene.dimension === '2.5D' &&
+        ent.kind !== 'player' &&
+        (ent.properties?.ySort === true || ent.tag === 'DepthOccluder') &&
+        ent.components.collider &&
+        !ent.components.collider.isTrigger
+      ) {
+        const footW = ent.components.collider.width ?? w * 0.7;
+        const footH = Math.max(10, h * 0.35);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(245,158,11,0.8)';
+        ctx.fillStyle = 'rgba(245,158,11,0.16)';
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.setLineDash([4 / zoom, 3 / zoom]);
+        ctx.fillRect(-footW / 2, h / 2 - footH, footW, footH);
+        ctx.strokeRect(-footW / 2, h / 2 - footH, footW, footH);
+        ctx.restore();
       }
 
       if (ent.id === selectedEntityId) {
@@ -222,21 +252,35 @@ export function SceneCanvas2D({
       ctx.restore();
     }
 
-    // Optional Grid Overlay
+    // Optional Grid Overlay (Standard 2D OR Isometric Diamond Grid for 2.5D)
     if (scene.showGrid && scene.gridSize >= 8) {
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-      ctx.lineWidth = 1 / zoom;
-      for (let gx = 0; gx <= scene.worldWidth; gx += scene.gridSize) {
+      if (scene.dimension === '2.5D') {
+        const step = Math.max(24, scene.gridSize * 2);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+        ctx.lineWidth = 1 / zoom;
         ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, scene.worldHeight);
+        for (let sx = -scene.worldHeight * 2; sx <= scene.worldWidth + scene.worldHeight * 2; sx += step) {
+          ctx.moveTo(sx, 0);
+          ctx.lineTo(sx + scene.worldHeight * 2, scene.worldHeight);
+          ctx.moveTo(sx, 0);
+          ctx.lineTo(sx - scene.worldHeight * 2, scene.worldHeight);
+        }
         ctx.stroke();
-      }
-      for (let gy = 0; gy <= scene.worldHeight; gy += scene.gridSize) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(scene.worldWidth, gy);
-        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.lineWidth = 1 / zoom;
+        for (let gx = 0; gx <= scene.worldWidth; gx += scene.gridSize) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, scene.worldHeight);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy <= scene.worldHeight; gy += scene.gridSize) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(scene.worldWidth, gy);
+          ctx.stroke();
+        }
       }
     }
 

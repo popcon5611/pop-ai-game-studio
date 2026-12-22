@@ -391,7 +391,14 @@ export function PhaserPlayViewport({ scene, locale, onStop }: PhaserPlayViewport
             </div>
           </div>
         )}
-        {activeProject && <RuntimeModuleHud project={activeProject} />}
+        {activeProject && (
+          <RuntimeModuleHud
+            project={activeProject}
+            liveScore={telemetry?.state.score}
+            liveHp={telemetry?.state.hp}
+            liveMaxHp={telemetry?.state.maxHp}
+          />
+        )}
       </div>
     </div>
   );

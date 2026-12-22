@@ -12,3 +12,4 @@ test-results/
 *.key
 *.pfx
 *.zip
+vault.dpapi.json

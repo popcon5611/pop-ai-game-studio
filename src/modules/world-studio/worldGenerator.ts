@@ -380,7 +380,7 @@ export function generateWorldIntoScene(
       });
     }
 
-    const hasPlayer = baseEntities.some((e) => e.kind === 'player');
+    const hasPlayer = baseEntities.some((e) => e.kind === 'player' || e.tag === 'Player' || Boolean(e.components.playerController) || Boolean(e.components.characterController3d));
     if (!hasPlayer) {
       props.unshift({
         id: makeStableId('ent'),
@@ -484,7 +484,7 @@ export function generateWorldIntoScene(
     });
   }
 
-  const hasPlayer = baseEntities.some((e) => e.kind === 'player');
+  const hasPlayer = baseEntities.some((e) => e.kind === 'player' || e.tag === 'Player' || Boolean(e.components.playerController) || Boolean(e.components.characterController3d));
   if (!hasPlayer) {
     props3d.unshift({
       id: makeStableId('ent'),

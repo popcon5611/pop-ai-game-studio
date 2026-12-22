@@ -28,6 +28,9 @@ const CharacterStudioView = lazy(() =>
 const AiStudioView = lazy(() =>
   import('./modules/ai-studio/AiStudioView.js').then((m) => ({ default: m.AiStudioView }))
 );
+const OneClickGameView = lazy(() =>
+  import('./modules/one-click/OneClickGameView.js').then((m) => ({ default: m.OneClickGameView }))
+);
 import { BottomStatusBar } from './ui/layout/BottomStatusBar.js';
 import { LeftNavRail } from './ui/layout/LeftNavRail.js';
 import { TopHeaderBar } from './ui/layout/TopHeaderBar.js';
@@ -99,6 +102,12 @@ function StudioWorkspace() {
     switch (screen) {
       case 'home':
         return <HomeView />;
+      case 'create-from-images':
+        return (
+          <Suspense fallback={<div className="card">กำลังโหลด One-Click Image-to-Game...</div>}>
+            <OneClickGameView />
+          </Suspense>
+        );
       case 'projects':
         return <ProjectLibraryView />;
       case 'new-game':

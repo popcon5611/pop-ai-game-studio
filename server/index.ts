@@ -21,6 +21,11 @@ import { StudioToolRegistry } from './services/studioToolRegistry.js';
 import { McpProtocolHandler } from './mcp/mcpProtocol.js';
 import { AiProviderService } from './services/aiProviderService.js';
 import { ImageToWorldService } from './services/imageToWorldService.js';
+import { UniversalImageService } from './services/universalImageService.js';
+import { OneClickPipelineService } from './services/oneClickPipelineService.js';
+import { AutoRefinementService } from './services/autoRefinementService.js';
+import { NaturalEditService } from './services/naturalEditService.js';
+import { Smart2DService } from './services/smart2dService.js';
 import { handleGatewayRequest } from './routes/gatewayRoutes.js';
 
 const MIME_TYPES: Record<string, string> = {
@@ -85,6 +90,18 @@ export async function startStudioServer(options?: {
     backupService,
     lockService
   );
+  const universalImageService = new UniversalImageService(projectService, assetService);
+  const oneClickPipelineService = new OneClickPipelineService(
+    studioDb,
+    projectService,
+    backupService,
+    exportService,
+    universalImageService,
+    assetService
+  );
+  const autoRefinementService = new AutoRefinementService(projectService, backupService);
+  const naturalEditService = new NaturalEditService(projectService, backupService);
+  const smart2dService = new Smart2DService(studioDb, projectService, assetService, backupService);
   let actualPort = port;
   const visualService = new VisualInspectionService(studioDb, projectService, async () => ({
     baseUrl: `http://${host}:${actualPort}`,
@@ -100,6 +117,10 @@ export async function startStudioServer(options?: {
     lockService,
     visualService,
     imageToWorldService,
+    universalImageService,
+    oneClickPipelineService,
+    autoRefinementService,
+    naturalEditService,
   });
   const mcpProtocol = new McpProtocolHandler(toolRegistry, projectService);
   const distDir = path.join(paths.rootDir, 'dist');
@@ -115,7 +136,10 @@ export async function startStudioServer(options?: {
         pathname === '/mcp' ||
         pathname.startsWith('/api/v1/gateway/') ||
         pathname.startsWith('/api/v1/ai/') ||
-        pathname.startsWith('/api/v1/image-to-world/')
+        pathname.startsWith('/api/v1/image-to-world/') ||
+        pathname.startsWith('/api/v1/one-click/') ||
+        pathname.startsWith('/api/v1/smart2d/') ||
+        pathname === '/api/v1/system/hardware'
       ) {
         const handled = await handleGatewayRequest(req, res, pathname, method, reqUrl, {
           port: actualPort,
@@ -126,6 +150,12 @@ export async function startStudioServer(options?: {
           mcpProtocol,
           aiService,
           imageToWorldService,
+          universalImageService,
+          oneClickPipelineService,
+          autoRefinementService,
+          naturalEditService,
+          projectService,
+          smart2dService,
         });
         if (handled) return;
       }

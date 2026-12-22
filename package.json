@@ -1,22 +1,33 @@
 {
   "name": "pop-ai-game-studio",
-  "version": "1.3.1",
+  "version": "2.2.0",
   "private": true,
-  "description": "Local-first 2D, 2.5D and 3D game creation studio with MCP integration and image-to-world tools",
+  "description": "POP AI GAME STUDIO - Local-first no-code 2D/2.5D/3D game creation studio (Foundation V0.1)",
   "type": "module",
   "scripts": {
     "dev:server": "tsc -p tsconfig.server.json && node --no-warnings=ExperimentalWarning dist-server/server/index.js",
     "dev:web": "vite",
     "build:server": "tsc -p tsconfig.server.json",
     "build:web": "vite build",
+    "build:standalone2d": "vite build --config vite.standalone2d.config.ts",
     "build:standalone3d": "vite build --config vite.standalone3d.config.ts",
     "build": "npm run build:server && npm run build:web && npm run build:standalone2d && npm run build:standalone3d",
     "start": "node --no-warnings=ExperimentalWarning dist-server/server/index.js",
     "test": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-foundation-unit.mjs",
     "test:v11": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v11-gateway-unit.mjs",
     "test:v12": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v12-image-to-world-unit.mjs",
+    "test:v131": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v131-parity-unit.mjs",
+    "test:v20": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v20-unit.mjs",
+    "test:v21": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v21-unit.mjs",
+    "verify:v20-acceptance": "node --no-warnings=ExperimentalWarning scripts/verify-v20-acceptance-games.mjs",
+    "verify:v21-mcp74": "node --no-warnings=ExperimentalWarning scripts/verify-v21-mcp74-parity.mjs",
+    "verify:v21-elyndor": "node --no-warnings=ExperimentalWarning scripts/verify-v21-vision-and-elyndor.mjs",
     "verify:v11": "node --no-warnings=ExperimentalWarning scripts/verify-v11-e2e.mjs",
     "verify:v12-i2w": "node --no-warnings=ExperimentalWarning scripts/verify-v12-image-to-world.mjs",
+    "verify:v13-mcp64": "node --no-warnings=ExperimentalWarning scripts/verify-v13-all-64-mcp.mjs",
+    "verify:v13": "node --no-warnings=ExperimentalWarning scripts/verify-v13-release.mjs",
+    "verify:v131-dims": "node --no-warnings=ExperimentalWarning scripts/verify-v131-all-dimensions.mjs",
+    "verify:v131-eldoria": "node --no-warnings=ExperimentalWarning scripts/verify-v131-eldoria-mcp.mjs",
     "verify:e2e": "npm run build && node --no-warnings=ExperimentalWarning scripts/verify-foundation-e2e.mjs",
     "verify:v02": "npm run build && node --no-warnings=ExperimentalWarning scripts/verify-v02-e2e.mjs",
     "verify:v03": "npm run build && node --no-warnings=ExperimentalWarning scripts/verify-v03-e2e.mjs",
@@ -28,13 +39,7 @@
     "verify:v09": "node --no-warnings=ExperimentalWarning scripts/verify-v09-e2e.mjs",
     "verify:rc": "node --no-warnings=ExperimentalWarning scripts/verify-v10-rc-audit.mjs",
     "soak:2d": "node --no-warnings=ExperimentalWarning scripts/soak-test-2d.mjs",
-    "soak:3d": "node --no-warnings=ExperimentalWarning scripts/soak-test-3d.mjs",
-    "build:standalone2d": "vite build --config vite.standalone2d.config.ts",
-    "test:v131": "npm run build:server && node --no-warnings=ExperimentalWarning --test scripts/test-v131-parity-unit.mjs",
-    "verify:v131-dims": "node --no-warnings=ExperimentalWarning scripts/verify-v131-all-dimensions.mjs",
-    "verify:v131-eldoria": "node --no-warnings=ExperimentalWarning scripts/verify-v131-eldoria-mcp.mjs",
-    "verify:v13": "node --no-warnings=ExperimentalWarning scripts/verify-v13-release.mjs",
-    "verify:v13-mcp64": "node --no-warnings=ExperimentalWarning scripts/verify-v13-all-64-mcp.mjs"
+    "soak:3d": "node --no-warnings=ExperimentalWarning scripts/soak-test-3d.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
@@ -44,7 +49,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.187.0",
-    "zod": "4.6.7"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.18",
@@ -54,6 +59,5 @@
     "playwright-core": "^1.52.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
-  },
-  "license": "MIT"
+  }
 }

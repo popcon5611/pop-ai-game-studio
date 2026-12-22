@@ -1,5 +1,6 @@
 import type { StudioToolContext, StudioToolRegistry } from '../services/studioToolRegistry.js';
 import type { ProjectService } from '../services/projectService.js';
+import { getStudioVersion } from '../services/appVersion.js';
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -42,7 +43,7 @@ export class McpProtocolHandler {
               },
               serverInfo: {
                 name: 'pop-ai-game-studio-mcp',
-                version: '1.1.0',
+                version: getStudioVersion(),
               },
             },
           };

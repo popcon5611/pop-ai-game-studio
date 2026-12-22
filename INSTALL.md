@@ -1,13 +1,50 @@
-# Installation and testing
+# Installation & Verification — POP AI GAME STUDIO V2.2.0
 
-Windows 11, Node.js 24, npm and an installed Microsoft Edge or Google Chrome are the current target. Use a clean checkout. npm ci installs locked dependencies; npm run build compiles server and web; npm start starts loopback-only port 4577. Check port conflicts before starting. Runtime data is excluded from source control.
+## Target Requirements
+- **OS:** Windows 11 (any writable drive/folder; spaces and Unicode/Thai paths supported)
+- **Runtime:** Node.js 20+ (Node.js 22/24 recommended) and npm
+- **Browser:** Microsoft Edge or Google Chrome (for Studio UI and optional headless verification)
 
-Unit: npm test; npm run test:v11; npm run test:v12. Browser: npm run verify:v11; npm run verify:v12-i2w; npm run verify:rc; npm run verify:v13; npm run verify:v13-mcp64 after build. Test fixtures and artifacts are local and excluded from Git. V1.1 tests include Windows DPAPI and may probe Ollama on localhost; use optional local Ollama only, with no paid provider credentials. No guarantee of Linux/macOS support.
+## Quick Start (Windows ZIP)
+1. Extract `POP_AI_GAME_STUDIO_v2.2.0_Windows.zip` into a writable folder.
+2. Run `SETUP.cmd` (installs locked dependencies via `npm ci` and builds if `dist/` or `dist-server/` is missing).
+3. Run `LAUNCH.cmd` (starts loopback server on `http://127.0.0.1:4577` and opens Studio window). Use `LAUNCH.cmd --no-window` for headless server startup.
 
-MCP stdio entry after build: node dist-server/server/mcp/mcpStdioEntry.js. Read MCP_TOOLS_REFERENCE_TH.md and API_DOCUMENTATION.md; issue scoped tokens through the local gateway, never commit them. Do not publish machine-specific agent configuration.
+## From Source
+```bash
+npm ci
+npm run build
+npm start
+```
+Open `http://127.0.0.1:4577`. Runtime data stays strictly inside the local `data/` folder and is excluded from source control.
 
-Known limitations: pre-release project, not security certified. Use only on loopback; no security certification. Native EXE and APK generation is not included.
+## Optional Local AI / External Tools (NOT Bundled)
+Configure these environment variables only if you have installed optional tools separately:
+- `POP_PYTHON_EXE` — Python 3.10+ executable with `opencv-python`, `numpy`, `pillow` (for Smart 2D & local CV vision)
+- `POP_TRIPOSR_DIR` — Local TripoSR folder containing `TripoSR-main/`, `config.yaml`, and `model.ckpt`
+- `POP_TRIPOSR_CKPT` / `POP_TRIPOSR_CONFIG` — Optional explicit overrides for TripoSR checkpoint/config
+- `POP_BLENDER_EXE` — Local Blender executable (optional GLB cleanup/decimation)
+- `POP_SAM_DIR` — Optional folder containing local SAM `.pth` weights
+- `POP_COMFYUI_DIR` — Optional local ComfyUI installation path
+- `POP_STUDIO_CACHE_DIR` — Optional custom cache directory (defaults to `<install-dir>/data/asset-cache`)
+- `HF_HOME` / `U2NET_HOME` — Optional HuggingFace / u2net cache overrides
 
-Windows CLI wrappers POP_STUDIO_CLI.bat and START_MCP_SERVER.bat are included. Legacy START_STUDIO/STOP_STUDIO launchers and their test were excluded because they use machine-specific cache paths and a fixed-port process shutdown. Start manually with npm start; CLI start only detects an already-running studio.
+If an optional tool is not configured, Studio reports the missing path honestly instead of silently downloading weights or falling back silently.
 
-V1.3.1: npm run test:v131; npm run verify:v131-dims; npm run verify:v131-eldoria. Windows source bootstrap always performs npm ci and build; Node.js 24 is required. Do not confuse this with a native signed installer.
+## MCP Integration (74 Tools)
+- **Streamable HTTP:** `http://127.0.0.1:4577/mcp`
+- **stdio:** `node --no-warnings=ExperimentalWarning dist-server/server/mcp/mcpStdioEntry.js`
+- **CLI Wrapper:** `POP_STUDIO_CLI.bat`
+- See `configs/mcp-codex-snippet.toml` and `configs/mcp-antigravity-snippet.json` (replace `<STUDIO_INSTALL_DIR>` with your install directory). Never commit real API keys or issued tokens.
+
+## Tests & Security Checks
+- Security scan: `node scripts/secret-scan.mjs --strict-portable` (with `--dir <path> --fs` for extracted ZIP)
+- Scanner self-test: `node scripts/test-secret-scan.mjs`
+- Unit & parity tests: `npm test`, `npm run test:v11`, `npm run test:v12`, `node --no-warnings=ExperimentalWarning scripts/verify-v21-mcp74-parity.mjs`
+- Dependency audit: `npm audit --omit=dev`
+
+## Known Limitations
+- Pre-release Preview (`v2.2.0`); loopback-only, not security certified for public Internet exposure.
+- Smart 2D is a Preview: automatic `bridge`/`wall` labeling is not accurate on every image, and offline inpainting may leave soft blur.
+- Image-to-3D is approximate; AI weights are not bundled.
+- Native Windows EXE and Android APK exports are not yet ready (Web Export only).

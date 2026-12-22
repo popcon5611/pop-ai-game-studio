@@ -25,8 +25,9 @@ import { AiOfflinePatchTab } from './AiOfflinePatchTab.js';
 import { AiProviderSettingsTab } from './AiProviderSettingsTab.js';
 import { CollaborationCenterTab } from './CollaborationCenterTab.js';
 import { McpGatewayTab } from './McpGatewayTab.js';
+import { AssetAdaptersTab } from './AssetAdaptersTab.js';
 
-type AiStudioTab = 'assistant' | 'offline' | 'providers' | 'mcp' | 'collab';
+type AiStudioTab = 'assistant' | 'offline' | 'providers' | 'mcp' | 'collab' | 'adapters';
 
 export function AiStudioView() {
   const { activeProject, updateActiveProject, setScreen, showToast } = useStudio();
@@ -120,6 +121,14 @@ export function AiStudioView() {
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${tab === 'adapters' ? 'btn-primary' : ''}`}
+          data-testid="tab-ai-adapters"
+          onClick={() => setTab('adapters')}
+        >
+          <Cpu size={14} /> Hardware &amp; Adapters
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${tab === 'offline' ? 'btn-primary' : ''}`}
           data-testid="tab-ai-offline"
           onClick={() => setTab('offline')}
@@ -192,6 +201,7 @@ export function AiStudioView() {
           onRefresh={refreshGatewayData}
         />
       )}
+      {tab === 'adapters' && <AssetAdaptersTab />}
     </div>
   );
 }

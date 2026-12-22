@@ -248,7 +248,14 @@ export function Three3DPlayViewport({ scene, locale, onStop }: Three3DPlayViewpo
             </div>
           </div>
         )}
-        {activeProject && <RuntimeModuleHud project={activeProject} />}
+        {activeProject && (
+          <RuntimeModuleHud
+            project={activeProject}
+            liveScore={telemetry?.state.score}
+            liveHp={telemetry?.state.hp}
+            liveMaxHp={telemetry?.state.maxHp}
+          />
+        )}
       </div>
     </div>
   );

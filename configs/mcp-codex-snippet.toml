@@ -1,0 +1,12 @@
+# POP AI GAME STUDIO — Codex MCP Configuration Snippet
+# Add this block to %USERPROFILE%\.codex\config.toml without removing existing [mcp_servers.*] entries.
+# Replace <STUDIO_INSTALL_DIR> with the folder where POP AI GAME STUDIO is installed.
+
+[mcp_servers.pop_ai_game_studio]
+command = "node"
+args = ["--no-warnings=ExperimentalWarning", "<STUDIO_INSTALL_DIR>/dist-server/server/mcp/mcpStdioEntry.js"]
+
+[mcp_servers.pop_ai_game_studio.env]
+POP_STUDIO_STDIO_LOCAL = "1"
+POP_STUDIO_ROOT_DIR = "<STUDIO_INSTALL_DIR>"
+POP_STUDIO_AGENT_ID = "agent_codex"

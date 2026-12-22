@@ -19,7 +19,7 @@ import { StandaloneParityUi } from './standaloneParityUi.js';
     dimension: '3D',
     genre: '3D Game',
     templateId: 'custom',
-    version: '1.3.1',
+    version: '2.2.0',
     thumbnailColor: '#A855F7',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),

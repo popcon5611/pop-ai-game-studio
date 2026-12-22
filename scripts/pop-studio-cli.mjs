@@ -106,7 +106,11 @@ async function main() {
     } catch {
       // Not running yet
     }
-    throw new Error('Start the studio manually from the repository root: npm start');
+    const batPath = path.join(rootDir, 'START_STUDIO.bat');
+    if (!fs.existsSync(batPath)) throw new Error(`Missing ${batPath}`);
+    execFileSync('cmd.exe', ['/c', batPath, '--no-window'], { cwd: rootDir, stdio: 'ignore' });
+    console.log(JSON.stringify({ ok: true, started: true, url: baseUrl }));
+    return;
   }
 
   if (cmd === 'init-token') {

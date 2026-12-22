@@ -3,6 +3,7 @@ import path from 'node:path';
 import { CURRENT_SCHEMA_VERSION, migrateProjectData } from '../../src/shared/schema/migrations.js';
 import type { DiagnosticCheck, SystemHealthReport } from '../../src/shared/types/api.js';
 import type { StudioDatabase } from '../db/sqliteDb.js';
+import { getStudioVersion } from './appVersion.js';
 
 export class SystemService {
   private readonly startTimeMs = Date.now();
@@ -10,7 +11,7 @@ export class SystemService {
   constructor(private readonly studioDb: StudioDatabase) {}
 
   getDiskStats(): { drive: string; freeGB: number | null; totalGB: number | null } {
-    const driveRoot = path.parse(this.studioDb.paths.dataDir).root || 'D:\\';
+    const driveRoot = path.parse(this.studioDb.paths.dataDir).root || process.cwd();
     try {
       const stat = fs.statfsSync(this.studioDb.paths.dataDir);
       const totalBytes = Number(stat.blocks) * Number(stat.bsize);
@@ -35,7 +36,7 @@ export class SystemService {
 
     return {
       status: 'healthy',
-      studioVersion: '1.3.1',
+      studioVersion: getStudioVersion(this.studioDb.paths.rootDir),
       schemaVersion: CURRENT_SCHEMA_VERSION,
       pid: process.pid,
       uptimeSec: Math.round((Date.now() - this.startTimeMs) / 1000),

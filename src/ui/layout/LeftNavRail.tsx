@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Upload,
   Users,
+  Wand2,
 } from 'lucide-react';
 import { STUDIO_SCREENS } from '../../core/registry/moduleRegistry.js';
 import { useStudio } from '../../core/state/StudioContext.js';
@@ -24,6 +25,8 @@ function getScreenIcon(id: ScreenId) {
   switch (id) {
     case 'home':
       return <Home size={15} />;
+    case 'create-from-images':
+      return <Wand2 size={15} />;
     case 'projects':
       return <FolderKanban size={15} />;
     case 'new-game':
