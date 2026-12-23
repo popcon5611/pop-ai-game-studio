@@ -1,6 +1,14 @@
-# POP AI GAME STUDIO — English User Guide (`V2.2.0 — Smart 2D Preview`)
+# POP AI GAME STUDIO — English User Guide (`V2.3.0 Preview — World Reconstruction & VFX`)
 
-Local-first, no-code 2D / 2.5D / 3D game creation studio built for Windows 11 (works cleanly on low-spec hardware like Intel i5-8300H / GTX 1060 6GB / 24GB RAM). Create, edit, playtest, and export standalone web games **without requiring internet or AI** — or connect Local AI (Ollama / LM Studio) and external MCP agents (**74 tools**) when you want assistance.
+Local-first, no-code 2D / 2.5D / 3D game creation studio built for Windows 11 (works cleanly on low-spec hardware like Intel i5-8300H / GTX 1060 6GB / 24GB RAM). Create, edit, playtest, and export standalone web games **without requiring internet or AI** — or connect Local AI (Ollama / LM Studio) and external MCP agents (**78 tools**) when you want assistance.
+
+> See [`RELEASE_NOTES_v2.3.0.md`](./RELEASE_NOTES_v2.3.0.md) for all disclosed Known Limitations.
+
+## POP VFX STUDIO (New in V2.3.0 Preview)
+1. Open the **VFX Studio** tab in the top bar.
+2. Choose from the **10 original procedural presets** (`Fire`, `Smoke`, `Explosion`, `Sword Slash`, `Magic Circle`, `Lightning Strike`, `Ice Burst`, `Healing Aura`, `Energy Shield`, `Portal`).
+3. Customize colors, size, speed, lifetime, direction, and multi-layer stacks with live WebGL2 preview.
+4. Save/import Effect JSON, export Transparent PNG or 16-frame Flipbook, or click **Place in Active Scene** (GPU Flipbook Atlas UV playback in 3D, CanvasTexture in 2D/2.5D).
 
 ## Smart 2D Image-to-Game (New in V2.2.0 — Preview)
 1. Open **World Studio** → **Smart 2D (ภาพ→เกม)** tab.

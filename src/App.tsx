@@ -25,6 +25,9 @@ const UiStudioView = lazy(() =>
 const CharacterStudioView = lazy(() =>
   import('./modules/character-studio/CharacterStudioView.js').then((m) => ({ default: m.CharacterStudioView }))
 );
+const VfxStudioView = lazy(() =>
+  import('./modules/vfx-studio/VfxStudioView.js').then((m) => ({ default: m.VfxStudioView }))
+);
 const AiStudioView = lazy(() =>
   import('./modules/ai-studio/AiStudioView.js').then((m) => ({ default: m.AiStudioView }))
 );
@@ -142,6 +145,12 @@ function StudioWorkspace() {
         return (
           <Suspense fallback={<div className="card">กำลังโหลด Character Studio...</div>}>
             <CharacterStudioView />
+          </Suspense>
+        );
+      case 'vfx-studio':
+        return (
+          <Suspense fallback={<div className="card">กำลังโหลด POP VFX STUDIO...</div>}>
+            <VfxStudioView />
           </Suspense>
         );
       case 'visual-logic':

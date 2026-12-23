@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Copy, Plus, Save, Sparkles, Trash2, Users } from 'lucide-react';
 import { useStudio } from '../../core/state/StudioContext.js';
 import { CharacterDef, makeStableId, SceneEntity } from '../../shared/schema/projectSchema.js';
+import { Character3DGeneratorPanel } from './Character3DGeneratorPanel.js';
 
 const PRESET_VISUALS_2D = [
   { label: 'ฮีโร่ (Hero)', url: '/builtin-assets/fantasy_hero_sheet.png' },
@@ -18,6 +19,7 @@ const PRESET_VISUALS_3D = [
 export function CharacterStudioView() {
   const { activeProject, updateActiveProject, saveActiveProject, setScreen, showToast } = useStudio();
   const [selectedId, setSelectedId] = useState<string>('');
+  const [studioTab, setStudioTab] = useState<'list' | 'generate3d'>('list');
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState<CharacterDef['role']>('pet');
 
@@ -176,6 +178,21 @@ export function CharacterStudioView() {
         <div style={{ display: 'flex', gap: 8 }}>
           <button
             type="button"
+            className={`btn btn-sm ${studioTab === 'list' ? 'btn-primary' : ''}`}
+            onClick={() => setStudioTab('list')}
+          >
+            <Users size={14} /> ตัวละครในโปรเจกต์
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${studioTab === 'generate3d' ? 'btn-primary' : ''}`}
+            data-testid="tab-char-gen3d"
+            onClick={() => setStudioTab('generate3d')}
+          >
+            <Sparkles size={14} /> สร้างตัวละคร 3D จากภาพ (CP04)
+          </button>
+          <button
+            type="button"
             className="btn btn-sm btn-primary"
             data-testid="btn-spawn-character"
             disabled={!selectedChar}
@@ -194,6 +211,9 @@ export function CharacterStudioView() {
         </div>
       </div>
 
+      {studioTab === 'generate3d' ? (
+        <Character3DGeneratorPanel />
+      ) : (
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: 16 }}>
         <div className="card">
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
@@ -379,6 +399,7 @@ export function CharacterStudioView() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

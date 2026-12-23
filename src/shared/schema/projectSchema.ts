@@ -36,6 +36,7 @@ export const EntityKindSchema = z.enum([
   'spawn_point',
   'trigger_zone',
   'text',
+  'vfx_emitter',
   // 3D & Legacy V0.1/V0.2 kinds
   'mesh_3d',
   'light_3d',
@@ -297,6 +298,20 @@ export const EntityComponentsSchema = z.object({
       interiorSceneId: z.string().max(80).optional(),
       generatedFrom: z.enum(['image', 'ai_estimated', 'placeholder']).default('ai_estimated'),
       viewCount: z.number().int().min(0).default(1),
+    })
+    .optional(),
+  // CP06 POP VFX STUDIO Emitter Component
+  vfxEmitter: z
+    .object({
+      presetId: z.string().min(1).default('preset_fire'),
+      customProjectJson: z.string().max(120000).optional(),
+      scale: z.number().positive().max(25).default(2.8),
+      autoplay: z.boolean().default(true),
+      loop: z.boolean().default(true),
+      qualityTier: z.enum(['low', 'medium', 'high']).default('medium'),
+      attachToEntityId: z.string().max(80).optional(),
+      offsetY: z.number().finite().default(1.2),
+      triggerEvent: z.string().max(80).optional(),
     })
     .optional(),
 });
@@ -621,6 +636,7 @@ export const LogicActionTypeSchema = z.enum([
   'change_scene',
   'play_sfx',
   'play_bgm',
+  'play_vfx',
   'trigger_event',
 ]);
 export type LogicActionType = z.infer<typeof LogicActionTypeSchema>;
@@ -739,6 +755,18 @@ export const ProjectSchema = z.object({
   visualLogic: VisualLogicSchema.default({ variables: [], rules: [] }),
   uiLayout: UiLayoutSchema.default({ screens: [] }),
   characters: z.array(CharacterDefSchema).default([]),
+  vfxEffects: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        name: z.string().min(1).max(120),
+        nameTh: z.string().max(120).default(''),
+        presetId: z.string().min(1).max(100),
+        projectJson: z.string().max(120000),
+        updatedAt: z.string(),
+      })
+    )
+    .default([]),
 });
 export type GameProject = z.infer<typeof ProjectSchema>;
 
@@ -3215,6 +3243,7 @@ export function createProjectFromTemplate(input: CreateProjectOptions): GameProj
     modules: defaults.modules,
     dataTables: defaults.dataTables,
     visualLogic: buildDefaultVisualLogic(template.id),
+    vfxEffects: [],
     uiLayout: uiAndChars.uiLayout,
     characters: uiAndChars.characters,
   };

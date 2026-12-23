@@ -311,10 +311,22 @@ export function sampleTerrainHeightAt(terrain: Terrain3D | undefined, x: number,
   const half = terrain.size / 2;
   const u = Math.max(0, Math.min(1, (x + half) / terrain.size));
   const v = Math.max(0, Math.min(1, (z + half) / terrain.size));
-  const col = Math.min(terrain.segments, Math.round(u * terrain.segments));
-  const row = Math.min(terrain.segments, Math.round(v * terrain.segments));
-  const idx = row * (terrain.segments + 1) + col;
-  return terrain.heights[idx] ?? 0;
+  const fx = u * terrain.segments;
+  const fz = v * terrain.segments;
+  const c0 = Math.min(terrain.segments, Math.floor(fx));
+  const r0 = Math.min(terrain.segments, Math.floor(fz));
+  const c1 = Math.min(terrain.segments, c0 + 1);
+  const r1 = Math.min(terrain.segments, r0 + 1);
+  const tx = fx - c0;
+  const tz = fz - r0;
+  const stride = terrain.segments + 1;
+  const h00 = terrain.heights[r0 * stride + c0] ?? 0;
+  const h10 = terrain.heights[r0 * stride + c1] ?? h00;
+  const h01 = terrain.heights[r1 * stride + c0] ?? h00;
+  const h11 = terrain.heights[r1 * stride + c1] ?? h00;
+  const hx0 = h00 * (1 - tx) + h10 * tx;
+  const hx1 = h01 * (1 - tx) + h11 * tx;
+  return hx0 * (1 - tz) + hx1 * tz;
 }
 
 export function generateWorldIntoScene(

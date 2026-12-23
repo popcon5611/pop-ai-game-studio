@@ -58,6 +58,7 @@ import { analyzeImageToUiScreen } from '../../src/shared/ui/imageToUiAnalyzer.js
 import { SUPPORTED_GAMEPLAY_GENRES, applyAutoGameplay, type SupportedGameplayGenre } from '../../src/shared/gameplay/autoGameplayGenerator.js';
 import { runVisualQualityAudit } from '../../src/shared/audit/visualQualityAudit.js';
 import { getStudioVersion } from './appVersion.js';
+import { VFX_PRESET_CATALOG, findVfxPresetSummary } from '../../src/shared/vfx/vfxPresetCatalog.js';
 
 export interface StudioToolContext {
   auth: AuthenticatedAgentContext;
@@ -2365,6 +2366,207 @@ export class StudioToolRegistry {
           String(args.instruction),
           args.sceneId ? String(args.sceneId) : undefined
         );
+      }
+    );
+
+    // CP06 POP VFX STUDIO MCP Tools (4 tools — shared across HTTP & stdio)
+    this.register(
+      'vfx_list_presets',
+      'vfx',
+      'List all 10 built-in POP VFX STUDIO presets (Fire, Smoke, Explosion, Sword Slash, Magic Circle, Lightning Strike, Ice Burst, Healing Aura, Energy Shield, Portal).',
+      'read',
+      false,
+      { type: 'object', properties: {} },
+      z.object({}),
+      () => ({
+        count: VFX_PRESET_CATALOG.length,
+        presets: VFX_PRESET_CATALOG,
+      })
+    );
+
+    this.register(
+      'vfx_add_emitter',
+      'vfx',
+      'Add a live VFX emitter entity into a scene using one of the 10 built-in presets or custom effect JSON.',
+      'edit',
+      true,
+      {
+        type: 'object',
+        required: ['projectId', 'name', 'presetId', 'position'],
+        properties: {
+          projectId: { type: 'string' },
+          sceneId: { type: 'string' },
+          name: { type: 'string' },
+          presetId: { type: 'string' },
+          position: { type: 'object' },
+          scale: { type: 'number' },
+          loop: { type: 'boolean' },
+          qualityTier: { type: 'string', enum: ['low', 'medium', 'high'] },
+          attachToEntityId: { type: 'string' },
+          offsetY: { type: 'number' },
+          triggerEvent: { type: 'string' },
+        },
+      },
+      z.object({
+        projectId: idSchema,
+        sceneId: z.string().optional(),
+        name: z.string().min(1).max(120),
+        presetId: z.string().min(1).max(100),
+        position: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite().default(0) }),
+        scale: z.number().positive().max(25).optional(),
+        loop: z.boolean().optional(),
+        qualityTier: z.enum(['low', 'medium', 'high']).default('medium'),
+        attachToEntityId: z.string().max(80).optional(),
+        offsetY: z.number().finite().default(1.2),
+        triggerEvent: z.string().max(80).optional(),
+      }),
+      (args) => {
+        const pid = String(args.projectId);
+        const project = this.deps.projectService.openProject(pid);
+        const scene = getActiveScene(project, args.sceneId ? String(args.sceneId) : undefined);
+        const preset = findVfxPresetSummary(String(args.presetId));
+        if (!preset) {
+          throw new HttpError(400, `ไม่พบ VFX preset: ${String(args.presetId)}`);
+        }
+        const pos = args.position as { x: number; y: number; z: number };
+        const entity: SceneEntity = {
+          id: makeStableId('vfx'),
+          name: String(args.name),
+          kind: 'vfx_emitter',
+          tag: 'VFX',
+          visible: true,
+          locked: false,
+          groupId: null,
+          parentId: null,
+          zIndex: 15,
+          width: 64,
+          height: 64,
+          color: '#A855F7',
+          position: { x: pos.x, y: pos.y, z: pos.z ?? 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+          scale: { x: 1, y: 1, z: 1 },
+          components: {
+            vfxEmitter: {
+              presetId: preset.id,
+              scale: typeof args.scale === 'number' ? args.scale : project.dimension === '3D' ? preset.defaultScale3d : 1.0,
+              autoplay: true,
+              loop: typeof args.loop === 'boolean' ? args.loop : preset.loop,
+              qualityTier: (args.qualityTier as 'low' | 'medium' | 'high') ?? 'medium',
+              attachToEntityId: args.attachToEntityId ? String(args.attachToEntityId) : undefined,
+              offsetY: typeof args.offsetY === 'number' ? args.offsetY : 1.2,
+              triggerEvent: args.triggerEvent ? String(args.triggerEvent) : undefined,
+            },
+          },
+          properties: {
+            vfxPresetId: preset.id,
+            vfxLabel: preset.nameTh,
+          },
+        };
+        scene.entities.push(entity);
+        this.deps.projectService.saveProject(pid, project, { skipAutoBackup: true });
+        return { projectId: pid, sceneId: scene.id, entityId: entity.id, presetId: preset.id, entity };
+      }
+    );
+
+    this.register(
+      'vfx_attach_to_entity',
+      'vfx',
+      'Attach or update a live VFX emitter component on an existing character/object entity.',
+      'edit',
+      true,
+      {
+        type: 'object',
+        required: ['projectId', 'entityId', 'presetId'],
+        properties: {
+          projectId: { type: 'string' },
+          sceneId: { type: 'string' },
+          entityId: { type: 'string' },
+          presetId: { type: 'string' },
+          scale: { type: 'number' },
+          offsetY: { type: 'number' },
+          triggerEvent: { type: 'string' },
+        },
+      },
+      z.object({
+        projectId: idSchema,
+        sceneId: z.string().optional(),
+        entityId: z.string().min(1).max(100),
+        presetId: z.string().min(1).max(100),
+        scale: z.number().positive().max(25).optional(),
+        offsetY: z.number().finite().default(1.2),
+        triggerEvent: z.string().max(80).optional(),
+      }),
+      (args) => {
+        const pid = String(args.projectId);
+        const project = this.deps.projectService.openProject(pid);
+        const scene = getActiveScene(project, args.sceneId ? String(args.sceneId) : undefined);
+        const entity = scene.entities.find((e) => e.id === args.entityId || e.name === args.entityId);
+        if (!entity) throw new HttpError(404, `ไม่พบ Entity: ${String(args.entityId)}`);
+        const preset = findVfxPresetSummary(String(args.presetId));
+        if (!preset) throw new HttpError(400, `ไม่พบ VFX preset: ${String(args.presetId)}`);
+        entity.components.vfxEmitter = {
+          presetId: preset.id,
+          scale: typeof args.scale === 'number' ? args.scale : project.dimension === '3D' ? preset.defaultScale3d : 1.0,
+          autoplay: true,
+          loop: preset.loop,
+          qualityTier: 'medium',
+          attachToEntityId: entity.id,
+          offsetY: typeof args.offsetY === 'number' ? args.offsetY : 1.2,
+          triggerEvent: args.triggerEvent ? String(args.triggerEvent) : undefined,
+        };
+        entity.properties = { ...entity.properties, vfxPresetId: preset.id, vfxLabel: preset.nameTh };
+        this.deps.projectService.saveProject(pid, project, { skipAutoBackup: true });
+        return { projectId: pid, sceneId: scene.id, entityId: entity.id, presetId: preset.id };
+      }
+    );
+
+    this.register(
+      'vfx_save_custom_effect',
+      'vfx',
+      'Save a custom POP VFX STUDIO Effect JSON definition into project.vfxEffects.',
+      'edit',
+      true,
+      {
+        type: 'object',
+        required: ['projectId', 'effectId', 'name', 'projectJson'],
+        properties: {
+          projectId: { type: 'string' },
+          effectId: { type: 'string' },
+          name: { type: 'string' },
+          nameTh: { type: 'string' },
+          presetId: { type: 'string' },
+          projectJson: { type: 'string' },
+        },
+      },
+      z.object({
+        projectId: idSchema,
+        effectId: z.string().min(1).max(100),
+        name: z.string().min(1).max(120),
+        nameTh: z.string().max(120).default(''),
+        presetId: z.string().min(1).max(100).default('preset_fire'),
+        projectJson: z.string().min(2).max(120000),
+      }),
+      (args) => {
+        const pid = String(args.projectId);
+        const parsed = JSON.parse(String(args.projectJson)) as { layers?: unknown[] };
+        if (!parsed || !Array.isArray(parsed.layers) || parsed.layers.length === 0) {
+          throw new HttpError(400, 'projectJson ต้องมี layers อย่างน้อย 1 เลเยอร์');
+        }
+        const project = this.deps.projectService.openProject(pid);
+        const list = project.vfxEffects ?? [];
+        const entry = {
+          id: String(args.effectId),
+          name: String(args.name),
+          nameTh: String(args.nameTh || args.name),
+          presetId: String(args.presetId),
+          projectJson: String(args.projectJson),
+          updatedAt: new Date().toISOString(),
+        };
+        project.vfxEffects = list.some((x) => x.id === entry.id)
+          ? list.map((x) => (x.id === entry.id ? entry : x))
+          : [...list, entry];
+        this.deps.projectService.saveProject(pid, project, { skipAutoBackup: true });
+        return { projectId: pid, effectId: entry.id, totalEffects: project.vfxEffects.length };
       }
     );
   }

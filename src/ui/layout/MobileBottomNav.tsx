@@ -11,6 +11,7 @@ const MOBILE_NAV_ITEMS: Array<{ id: ScreenId; labelTh: string; icon: typeof Fold
 ];
 
 const MORE_MOBILE_SCREENS: Array<{ id: ScreenId; labelTh: string; icon: typeof Sparkles }> = [
+  { id: 'vfx-studio', labelTh: 'VFX Studio', icon: Sparkles },
   { id: 'ai-studio', labelTh: 'AI Studio', icon: Sparkles },
   { id: 'game-tester', labelTh: 'Game Tester & Co-op', icon: Users },
   { id: 'export-studio', labelTh: 'Export Studio', icon: Upload },

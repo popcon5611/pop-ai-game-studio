@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Sema
 
 ---
 
+## [2.3.0] — 2026-12-23 (V2.3.0 Preview — World Reconstruction & VFX Update)
+
+### Added
+- **POP VFX STUDIO Integration:** Bilingual (`TH/EN`) **VFX Studio** tab with Live WebGL2 preview, 10 original procedural presets, Multi-Layer editor, Save/Import JSON, Transparent PNG & 16-frame Flipbook export, `play_vfx` Visual Logic action, and **4 VFX MCP tools** (`78` total across HTTP `/mcp` & stdio).
+- **GPU Flipbook Atlas Playback:** Cached WebGL2 16-frame flipbook atlas with GPU UV offset (`NormalBlending`) in Three.js 3D (`60.0 FPS` measured on GTX 1060) and CanvasTexture blitting in Phaser 2D/2.5D.
+- **World3D Reconstruction Preview:** Multi-cue `top_down`/`oblique` perspective detection, polygonal shape/boundary/context filtering, glowing crystal exclusion, curved stone rampart wall detection, **Confidence % + Uncertain (`Amber?`)** warnings, and inline Type reclassification before building.
+
+### Known Limitations
+- See [`RELEASE_NOTES_v2.3.0.md`](./RELEASE_NOTES_v2.3.0.md) for all 8 disclosed limitations (Character3D Rig `DISTORTION_WARNING`, TripoSR single-view geometry, UV-only multi-view, heuristic CV errors, large 3D scenes unverified, EXE/APK not ready, optional external AI tools).
+
+---
+
 ## [2.2.0] — 2026-12-22 (Smart 2D Preview Release)
 
 ### Added

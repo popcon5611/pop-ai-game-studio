@@ -26,6 +26,8 @@ import { OneClickPipelineService } from './services/oneClickPipelineService.js';
 import { AutoRefinementService } from './services/autoRefinementService.js';
 import { NaturalEditService } from './services/naturalEditService.js';
 import { Smart2DService } from './services/smart2dService.js';
+import { World3DReconstructService } from './services/world3dReconstructService.js';
+import { Character3DService } from './services/character3dService.js';
 import { handleGatewayRequest } from './routes/gatewayRoutes.js';
 
 const MIME_TYPES: Record<string, string> = {
@@ -102,6 +104,20 @@ export async function startStudioServer(options?: {
   const autoRefinementService = new AutoRefinementService(projectService, backupService);
   const naturalEditService = new NaturalEditService(projectService, backupService);
   const smart2dService = new Smart2DService(studioDb, projectService, assetService, backupService);
+  const world3dReconstructService = new World3DReconstructService(
+    studioDb,
+    projectService,
+    assetService,
+    backupService,
+    paths.rootDir
+  );
+  const character3dService = new Character3DService(
+    studioDb,
+    projectService,
+    assetService,
+    backupService,
+    paths.rootDir
+  );
   let actualPort = port;
   const visualService = new VisualInspectionService(studioDb, projectService, async () => ({
     baseUrl: `http://${host}:${actualPort}`,
@@ -139,6 +155,8 @@ export async function startStudioServer(options?: {
         pathname.startsWith('/api/v1/image-to-world/') ||
         pathname.startsWith('/api/v1/one-click/') ||
         pathname.startsWith('/api/v1/smart2d/') ||
+        pathname.startsWith('/api/v1/world3d/') ||
+        pathname.startsWith('/api/v1/character3d/') ||
         pathname === '/api/v1/system/hardware'
       ) {
         const handled = await handleGatewayRequest(req, res, pathname, method, reqUrl, {
@@ -156,6 +174,8 @@ export async function startStudioServer(options?: {
           naturalEditService,
           projectService,
           smart2dService,
+          world3dReconstructService,
+          character3dService,
         });
         if (handled) return;
       }

@@ -1,15 +1,19 @@
-# POP AI GAME STUDIO V2.2.0 — Smart 2D Preview
+# POP AI GAME STUDIO V2.3.0 Preview — World Reconstruction & VFX
 
 **โปรแกรมสร้างเกม 2D / 2.5D / 3D แบบไม่เขียนโค้ด (Local-first, No-Code, AI-Ready, MCP-Enabled)**  
-*Local-first no-code 2D / 2.5D / 3D game creation studio with Smart 2D Image-to-Game, One-Click Image-to-Game, optional Local AI & 74 MCP tools.*
+*Local-first no-code 2D / 2.5D / 3D game creation studio with POP VFX STUDIO (10 original presets), World3D Reconstruction Preview, Smart 2D Image-to-Game, optional Local AI & 78 MCP tools.*
 
 > **MIT License** (source code) · **CC0-1.0** (owner-approved starter assets) · **Windows 11 Ready** · **0 Paid APIs required**
 
 ---
 
-## Key Capabilities (V1.3.1 → V2.2.0)
+## Key Capabilities (V1.3.1 → V2.3.0 Preview)
+
+> **V2.3.0 Preview Notes & Known Limitations:** See [`RELEASE_NOTES_v2.3.0.md`](./RELEASE_NOTES_v2.3.0.md). Core Studio & POP VFX STUDIO are ready; **World3D Reconstruction** and **Character3D** are labeled **Preview / Experimental**.
 
 ### 🇹🇭 ภาษาไทย / 🇬🇧 English
+- **POP VFX STUDIO (Integrated — 10 Original Presets):** Live WebGL2 Preview, Multi-Layer Editor, Save/Import Effect JSON, Export Transparent PNG & 16-frame Flipbook, GPU Flipbook Atlas UV playback (`60.0 FPS` on GTX 1060 in 3D), Visual Logic `play_vfx`, and 4 VFX MCP tools (`78` MCP tools total).
+- **World3D Reconstruction Preview:** Clean procedural ground albedo (no raw image pasted), stylized Blender houses/trees/bridges/stone walls, multi-cue `top_down`/`oblique` detection, **Confidence % + Uncertain (`Amber?`)** warnings, and inline Type reclassification before building.
 - **Smart 2D Image-to-Game (Preview)** — *World Studio → แท็บ `Smart 2D (ภาพ→เกม)`*
   - ตรวจจับมุมภาพอัตโนมัติ: `Side View`, `Top-down`, `Isometric` (เปลี่ยนเองได้)
   - วิเคราะห์พื้นที่เดินได้ (`road` / `ground` / แยกแม่น้ำรอบช่องสะพาน) และสิ่งกีดขวาง (`water` / `cliff` / `house` / `tree`) ด้วย **Polygon ตามรูปทรงจริง**

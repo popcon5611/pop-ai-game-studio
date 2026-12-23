@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { buildTerrain3DMesh } from '../world-studio/terrain3dMesh.js';
+import { buildTerrain3DMesh, getWaterRippleBumpTexture } from '../world-studio/terrain3dMesh.js';
+import { LiveVfxSurface } from '../vfx-studio/runtimeVfxBridge.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -88,6 +89,8 @@ export function SceneCanvas3D({
     const renderer = new THREE.WebGLRenderer({ antialias: qualityPreset !== 'low', powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
     renderer.setSize(width, height);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = qualityPreset !== 'low' && (sceneRef.current.environment3d?.shadowsEnabled ?? true);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.innerHTML = '';
@@ -180,17 +183,20 @@ export function SceneCanvas3D({
     gridHelper.visible = sceneRef.current.showGrid;
     threeScene.add(gridHelper);
 
-    const amb = new THREE.AmbientLight(env?.ambientColor ?? '#CBD5E1', env?.ambientIntensity ?? 0.7);
+    threeScene.add(new THREE.HemisphereLight(0xbfe4ff, 0x4f6d3f, 0.72));
+    const amb = new THREE.AmbientLight(env?.ambientColor ?? '#DDE8F5', env?.ambientIntensity ?? 0.42);
     threeScene.add(amb);
-    const sun = new THREE.DirectionalLight(env?.sunColor ?? '#FEF3C7', env?.sunIntensity ?? 1.4);
-    const sp = env?.sunPosition ?? { x: 20, y: 30, z: 15 };
+    const sun = new THREE.DirectionalLight(env?.sunColor ?? '#FFF0CF', env?.sunIntensity ?? 1.72);
+    const sp = env?.sunPosition ?? { x: 26, y: 30, z: 16 };
     sun.position.set(sp.x, sp.y, sp.z);
     if (renderer.shadowMap.enabled) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(qualityPreset === 'high' ? 2048 : 1024, qualityPreset === 'high' ? 2048 : 1024);
+      sun.shadow.mapSize.set(qualityPreset === 'low' ? 1024 : 2048, qualityPreset === 'low' ? 1024 : 2048);
+      sun.shadow.bias = -0.0003;
+      sun.shadow.normalBias = 0.018;
       sun.shadow.camera.near = 1;
       sun.shadow.camera.far = 120;
-      const d = 28;
+      const d = 30;
       sun.shadow.camera.left = -d;
       sun.shadow.camera.right = d;
       sun.shadow.camera.top = d;
@@ -200,12 +206,23 @@ export function SceneCanvas3D({
 
     let waterMesh: THREE.Mesh | null = null;
     if (env?.waterEnabled) {
+      const waterSize = Math.max(40, (sceneRef.current.terrain3d?.size ?? 48) - 0.8);
+      const waterBump = getWaterRippleBumpTexture(THREE);
       waterMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(80, 80),
-        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.65 })
+        new THREE.PlaneGeometry(waterSize, waterSize, 16, 16),
+        new THREE.MeshStandardMaterial({
+          color: 0x178fa6,
+          bumpMap: waterBump,
+          bumpScale: waterBump ? 0.10 : 0,
+          roughness: 0.08,
+          metalness: 0.26,
+          transparent: true,
+          opacity: 0.85,
+        })
       );
       waterMesh.rotation.x = -Math.PI / 2;
-      waterMesh.position.y = env.waterLevel ?? -0.05;
+      waterMesh.position.y = env.waterLevel ?? -0.35;
+      waterMesh.receiveShadow = true;
       threeScene.add(waterMesh);
     }
 
@@ -228,6 +245,40 @@ export function SceneCanvas3D({
         transparent: (matCfg?.opacity ?? 1) < 1,
         opacity: matCfg?.opacity ?? 1,
       });
+
+      if (ent.kind === 'vfx_emitter' || ent.components.vfxEmitter) {
+        const vc = ent.components.vfxEmitter;
+        const grp = new THREE.Group();
+        const surface = new LiveVfxSurface({
+          presetId: vc?.presetId ?? 'preset_fire',
+          customProjectJson: vc?.customProjectJson,
+          qualityTier: vc?.qualityTier ?? 'medium',
+          loop: vc?.loop ?? true,
+        });
+        const atlas = surface.getAtlasInfo();
+        const uv = surface.getCurrentUvOffset();
+        const tex = new THREE.CanvasTexture(atlas.atlasCanvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.repeat.set(uv.repeatX, uv.repeatY);
+        tex.offset.set(uv.x, uv.y);
+        const matVfx = new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.NormalBlending,
+        });
+        const sprite = new THREE.Sprite(matVfx);
+        const sc = vc?.scale ?? 2.8;
+        sprite.scale.set(sc, sc, 1);
+        sprite.position.y = vc?.offsetY ?? 0;
+        sprite.renderOrder = 10;
+        grp.add(sprite);
+        grp.userData.vfxSurface = surface;
+        grp.userData.vfxTexture = tex;
+        return grp;
+      }
 
       if (ent.kind === 'light_3d' || ent.components.light3d) {
         const lCfg = ent.components.light3d;
@@ -430,6 +481,31 @@ export function SceneCanvas3D({
 
     syncEntities();
 
+    // Lightweight debug camera handle for automated 360° visual verification (read-only/camera only)
+    const debugHandle = {
+      setCamera: (
+        pos: [number, number, number],
+        target: [number, number, number] = [0, 1, 0]
+      ) => {
+        perspCam.position.set(pos[0], pos[1], pos[2]);
+        orthoCam.position.set(pos[0], pos[1], pos[2]);
+        orbit.target.set(target[0], target[1], target[2]);
+        orbit.update();
+        renderer.render(threeScene, activeCam);
+      },
+      getCamera: () => ({
+        position: [perspCam.position.x, perspCam.position.y, perspCam.position.z],
+        target: [orbit.target.x, orbit.target.y, orbit.target.z],
+      }),
+      getRendererInfo: () => ({
+        renderer: rendererName,
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        entityCount: entityObjects.size,
+      }),
+    };
+    (window as unknown as Record<string, unknown>).__POP_SCENE3D_DEBUG__ = debugHandle;
+
     // Raycast selection
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -486,6 +562,17 @@ export function SceneCanvas3D({
       lastTime = now;
       frameCounter += 1;
 
+      // CP06 Step live VFX emitter previews in 3D Editor viewport
+      const dtSec = Math.min(0.1, dt / 1000);
+      entityObjects.forEach((obj) => {
+        const surf = obj.userData?.vfxSurface as LiveVfxSurface | undefined;
+        const tex = obj.userData?.vfxTexture as THREE.CanvasTexture | undefined;
+        if (surf && tex && surf.stepFrameIndex(dtSec)) {
+          const uv = surf.getCurrentUvOffset();
+          tex.offset.set(uv.x, uv.y);
+        }
+      });
+
       orbit.update();
       renderer.render(threeScene, activeCam);
 
@@ -515,6 +602,10 @@ export function SceneCanvas3D({
       transform.dispose();
       orbit.dispose();
       threeScene.traverse((obj) => {
+        const surf = obj.userData?.vfxSurface as LiveVfxSurface | undefined;
+        const tex = obj.userData?.vfxTexture as THREE.CanvasTexture | undefined;
+        if (surf) surf.dispose();
+        if (tex) tex.dispose();
         const m = obj as THREE.Mesh;
         if (m.geometry) m.geometry.dispose();
         if (m.material) {

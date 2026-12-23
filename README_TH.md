@@ -1,6 +1,14 @@
-# POP AI GAME STUDIO V2.2.0 — Smart 2D Preview
+# POP AI GAME STUDIO V2.3.0 Preview — World Reconstruction & VFX
 
-เครื่องมือสร้างเกม **2D, 2.5D และ 3D** แบบ **Local-first** มีตัวแก้ไขฉาก, ระบบ Visual Logic, Image-to-World, **Smart 2D Image-to-Game (Preview)** และ **MCP Server 74 เครื่องมือ** สำหรับเชื่อมผู้ช่วย AI
+เครื่องมือสร้างเกม **2D, 2.5D และ 3D** แบบ **Local-first** มี **POP VFX STUDIO (10 พรีเซตต้นฉบับ)**, **World3D Reconstruction (Preview)**, Smart 2D Image-to-Game (Preview), Visual Logic และ **MCP Server 78 เครื่องมือ** สำหรับเชื่อมผู้ช่วย AI
+
+> ดูข้อจำกัดที่ทราบ (Known Limitations) ได้ที่ [`RELEASE_NOTES_v2.3.0.md`](./RELEASE_NOTES_v2.3.0.md)
+
+## ภาพสาธิตจริง (V2.3.0 Preview)
+
+| POP VFX STUDIO (10 Presets & Exports) | World3D Fresh Mountain Village | Gameplay & 2D/3D Exports |
+| --- | --- | --- |
+| ![VFX Studio 10 Presets](./docs/screenshots/v2.3.0/01_vfx_studio_10_presets.png) | ![World3D Fresh Mountain Village](./docs/screenshots/v2.3.0/02_world3d_fresh_mountain.png) | ![Gameplay VFX Exports](./docs/screenshots/v2.3.0/03_gameplay_vfx_exports.png) |
 
 > ดูคู่มือภาษาอังกฤษได้ที่ [`README.md`](./README.md) · เริ่มใช้งานด่วน: [`START_HERE_TH_EN.md`](./START_HERE_TH_EN.md)
 

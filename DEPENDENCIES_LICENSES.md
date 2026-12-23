@@ -1,8 +1,10 @@
-# Dependencies & Licenses — POP AI GAME STUDIO `v2.2.0`
+# Dependencies & Licenses — POP AI GAME STUDIO `v2.3.0` (Preview)
 
-**Security Audit Status (`2026-12-22`):**
+**Security Audit Status (`2026-12-23`):**
 - `npm audit --omit=dev`: **`0 vulnerabilities`** (`0 Critical`, `0 High`, `0 Moderate`, `0 Low`)
-- `node scripts/secret-scan.mjs`: **`PASS — 0 findings`** (checks API keys, tokens, private keys, SQLite DBs, DPAPI vaults, `.env`, personal paths, `TsubuNova`, and AI model weights)
+- `node scripts/secret-scan.mjs --strict-portable` (on OSS RC & extracted ZIP): **`PASS — 0 findings`** (checks API keys, tokens, private keys, SQLite DBs, DPAPI vaults, `.env`, personal paths, `TsubuNova`, and AI model weights)
+- **POP VFX STUDIO (`src/modules/vfx-studio/`):** 100% original TypeScript + procedural WebGL2 shaders/textures under **MIT License**. No TsubuNova code or assets included.
+- **External AI Tools:** Python, OpenCV, Blender, TripoSR, and `u2net.onnx` are optional external installs and are **NOT bundled**.
 
 ---
 

@@ -1,6 +1,14 @@
-# คู่มือการใช้งานภาษาไทย — POP AI GAME STUDIO (`v2.2.0 — Smart 2D Preview`)
+# คู่มือการใช้งานภาษาไทย — POP AI GAME STUDIO (`v2.3.0 Preview — World Reconstruction & VFX`)
 
-ยินดีต้อนรับสู่ **POP AI GAME STUDIO v2.2.0** โปรแกรมสร้างเกม **2D / 2.5D / 3D แบบไม่เขียนโค้ด (Local-first)** ที่ทำงานในเครื่องได้ 100% แม้ไม่มีอินเทอร์เน็ตหรือไม่ใช้ AI และเชื่อมต่อ Local AI (Ollama / LM Studio) หรือ AI ภายนอกผ่าน MCP **74 เครื่องมือ** ได้ทันทีเมื่อต้องการผู้ช่วย
+ยินดีต้อนรับสู่ **POP AI GAME STUDIO v2.3.0 Preview** โปรแกรมสร้างเกม **2D / 2.5D / 3D แบบไม่เขียนโค้ด (Local-first)** ที่ทำงานในเครื่องได้ 100% แม้ไม่มีอินเทอร์เน็ตหรือไม่ใช้ AI และเชื่อมต่อ Local AI (Ollama / LM Studio) หรือ AI ภายนอกผ่าน MCP **78 เครื่องมือ** ได้ทันทีเมื่อต้องการผู้ช่วย
+
+> อ่านข้อจำกัดที่ทราบ (Known Limitations) ได้ใน [`RELEASE_NOTES_v2.3.0.md`](./RELEASE_NOTES_v2.3.0.md)
+
+## POP VFX STUDIO (ใหม่ใน V2.3.0 Preview)
+1. กดแท็บ **VFX Studio** บนแถบเมนูด้านบน
+2. เลือกพรีเซตต้นฉบับทั้ง **10 แบบ** (`Fire`, `Smoke`, `Explosion`, `Sword Slash`, `Magic Circle`, `Lightning Strike`, `Ice Burst`, `Healing Aura`, `Energy Shield`, `Portal`)
+3. ปรับแต่งสี ขนาด ความเร็ว ทิศทาง อายุอนุภาค และ Multi-Layer ได้ทันทีผ่าน Live WebGL2 Preview
+4. บันทึก/นำเข้า Effect JSON, ส่งออก Transparent PNG / 16f Flipbook หรือกด **วางลงฉากปัจจุบัน** (เล่นแบบ GPU Flipbook Atlas `60 FPS` ใน 3D)
 
 ## Smart 2D Image-to-Game (ใหม่ใน V2.2.0 — Preview)
 1. เข้า **World Studio** → แท็บ **Smart 2D (ภาพ→เกม)**

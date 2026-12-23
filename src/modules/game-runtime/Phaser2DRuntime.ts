@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { RuntimeAudioManager, type RuntimeAudioDebugState } from '../../shared/audio/runtimeAudioManager.js';
 import type { SceneDefinition, SceneEntity } from '../../shared/schema/projectSchema.js';
+import { LiveVfxSurface } from '../vfx-studio/runtimeVfxBridge.js';
 import {
   NearbyNpcInfo,
   RuntimeRunState,
@@ -137,6 +138,13 @@ export class Phaser2DRuntimeController {
       private enemies: EnemyEntry[] = [];
       private npcs: NpcEntry[] = [];
       private ySortedSprites: Phaser.Physics.Arcade.Sprite[] = [];
+      private vfxEmitters: Array<{
+        ent: SceneEntity;
+        surface: LiveVfxSurface;
+        texKey: string;
+        canvasTex: Phaser.Textures.CanvasTexture | null;
+        img: Phaser.GameObjects.Image;
+      }> = [];
       private collectiblesGroup!: Phaser.Physics.Arcade.Group;
       private lastHitAt = 0;
       private lastAttackAt = 0;
@@ -159,6 +167,7 @@ export class Phaser2DRuntimeController {
         this.enemies = [];
         this.npcs = [];
         this.ySortedSprites = [];
+        this.vfxEmitters = [];
         this.lastHitAt = 0;
         this.lastAttackAt = 0;
         this.lastInteractAt = 0;
@@ -195,6 +204,16 @@ export class Phaser2DRuntimeController {
           this.physics.world.setBounds(0, 0, sceneSnapshot.worldWidth, sceneSnapshot.worldHeight);
           this.cameras.main.setBounds(0, 0, sceneSnapshot.worldWidth, sceneSnapshot.worldHeight);
           this.physics.world.gravity.y = sceneSnapshot.gravity;
+
+          this.events.once('shutdown', () => {
+            for (const ve of this.vfxEmitters) {
+              ve.surface.dispose();
+              if (this.textures.exists(ve.texKey)) {
+                this.textures.remove(ve.texKey);
+              }
+            }
+            this.vfxEmitters = [];
+          });
 
           // Start scene BGM if configured
           if (sceneSnapshot.audio?.bgmUrl) {
@@ -294,6 +313,32 @@ export class Phaser2DRuntimeController {
               txt.setOrigin(0.5);
               txt.setDepth(ent.zIndex);
               continue;
+            }
+
+            // CP06 POP VFX STUDIO live emitter (2D & 2.5D Y-sorted CanvasTexture)
+            if (ent.components.vfxEmitter) {
+              const vc = ent.components.vfxEmitter;
+              const surface = new LiveVfxSurface({
+                presetId: vc.presetId,
+                customProjectJson: vc.customProjectJson,
+                qualityTier: vc.qualityTier ?? 'medium',
+                loop: vc.loop ?? true,
+                resolution: 256,
+                warmupSec: 0.4,
+              });
+              const texKey = `vfx_live_${ent.id}_${Math.random().toString(36).slice(2, 6)}`;
+              const canvasTex = this.textures.addCanvas(texKey, surface.canvas);
+              const img = this.add.image(px, py + (vc.offsetY ?? 0), texKey);
+              const sc = vc.scale ?? 1.0;
+              img.setScale(sc);
+              img.setDepth(sceneSnapshot.dimension === '2.5D' ? py + 4 : ent.zIndex + 10);
+              if (surface.blendMode === 'additive') {
+                img.setBlendMode(Phaser.BlendModes.ADD);
+              }
+              this.vfxEmitters.push({ ent, surface, texKey, canvasTex, img });
+              if (ent.kind === 'vfx_emitter' || !sr?.textureUrl) {
+                continue;
+              }
             }
 
             if (!sr?.textureUrl) {
@@ -802,6 +847,17 @@ export class Phaser2DRuntimeController {
                 pEnt.y += (dy / d) * step;
               }
             }
+          }
+        }
+
+        // CP06 Step live 2D/2.5D VFX emitters
+        const dtSec = Math.min(0.1, delta / 1000);
+        for (const ve of this.vfxEmitters) {
+          if (ve.surface.tick(dtSec) && ve.canvasTex) {
+            ve.canvasTex.refresh();
+          }
+          if (sceneSnapshot.dimension === '2.5D') {
+            ve.img.setDepth(ve.img.y + 4);
           }
         }
 

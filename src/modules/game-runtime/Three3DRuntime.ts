@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { RuntimeAudioManager, type RuntimeAudioDebugState } from '../../shared/audio/runtimeAudioManager.js';
 import type { SceneDefinition, SceneEntity } from '../../shared/schema/projectSchema.js';
-import { buildTerrain3DMesh } from '../world-studio/terrain3dMesh.js';
+import { buildTerrain3DMesh, getWaterRippleBumpTexture } from '../world-studio/terrain3dMesh.js';
+import { LiveVfxSurface } from '../vfx-studio/runtimeVfxBridge.js';
 import {
   NearbyNpc3DInfo,
   Runtime3DState,
@@ -24,6 +25,7 @@ export interface Telemetry3DRuntime {
   state: Runtime3DState;
   playerPos: { x: number; y: number; z: number } | null;
   audioState?: RuntimeAudioDebugState;
+  activeVfxCount?: number;
 }
 
 export interface Three3DCallbacks {
@@ -152,7 +154,7 @@ export class Three3DRuntimeController {
           : vq?.toneMapping === 'reinhard'
           ? THREE.ReinhardToneMapping
           : THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = 1.06;
       renderer.shadowMap.enabled = (sceneSnapshot.environment3d?.shadowsEnabled ?? true) && (vq?.shadowsEnabled ?? true);
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       parent.innerHTML = '';
@@ -175,15 +177,17 @@ export class Three3DRuntimeController {
       }
 
       const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 300);
-      threeScene.add(new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.55));
-      threeScene.add(new THREE.AmbientLight(env?.ambientColor ?? '#CBD5E1', env?.ambientIntensity ?? 0.6));
-      const sun = new THREE.DirectionalLight(env?.sunColor ?? '#FEF3C7', env?.sunIntensity ?? 1.4);
-      const sp = env?.sunPosition ?? { x: 20, y: 30, z: 15 };
+      threeScene.add(new THREE.HemisphereLight(0xbfe4ff, 0x4f6d3f, 0.72));
+      threeScene.add(new THREE.AmbientLight(env?.ambientColor ?? '#DDE8F5', env?.ambientIntensity ?? 0.42));
+      const sun = new THREE.DirectionalLight(env?.sunColor ?? '#FFF0CF', env?.sunIntensity ?? 1.72);
+      const sp = env?.sunPosition ?? { x: 26, y: 30, z: 16 };
       sun.position.set(sp.x, sp.y, sp.z);
       if (renderer.shadowMap.enabled) {
         sun.castShadow = true;
-        sun.shadow.mapSize.set(1024, 1024);
-        const d = 28;
+        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.bias = -0.0003;
+        sun.shadow.normalBias = 0.018;
+        const d = 30;
         sun.shadow.camera.left = -d;
         sun.shadow.camera.right = d;
         sun.shadow.camera.top = d;
@@ -192,13 +196,25 @@ export class Three3DRuntimeController {
       threeScene.add(sun);
 
       let waterMesh: THREE.Mesh | null = null;
+      let waterBumpTex: THREE.CanvasTexture | null = null;
       if (env?.waterEnabled) {
+        const waterSize = Math.max(40, (sceneSnapshot.terrain3d?.size ?? 48) - 0.8);
+        waterBumpTex = getWaterRippleBumpTexture(THREE);
         waterMesh = new THREE.Mesh(
-          new THREE.PlaneGeometry(80, 80, 12, 12),
-          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.14, metalness: 0.35, transparent: true, opacity: 0.68 })
+          new THREE.PlaneGeometry(waterSize, waterSize, 16, 16),
+          new THREE.MeshStandardMaterial({
+            color: 0x178fa6,
+            bumpMap: waterBumpTex,
+            bumpScale: waterBumpTex ? 0.10 : 0,
+            roughness: 0.08,
+            metalness: 0.26,
+            transparent: true,
+            opacity: 0.85,
+          })
         );
         waterMesh.rotation.x = -Math.PI / 2;
-        waterMesh.position.y = env.waterLevel ?? -0.05;
+        waterMesh.position.y = env.waterLevel ?? -0.35;
+        waterMesh.receiveShadow = true;
         threeScene.add(waterMesh);
       }
 
@@ -218,7 +234,8 @@ export class Three3DRuntimeController {
         threeScene.add(ambientParticles);
       }
 
-      const world = new RAPIER.World({ x: 0, y: sceneSnapshot.gravity || -9.81, z: 0 });
+      const gY = sceneSnapshot.gravity ? -Math.abs(sceneSnapshot.gravity) : -9.81;
+      const world = new RAPIER.World({ x: 0, y: gY, z: 0 });
       const loader = new GLTFLoader();
       const modelCache = new Map<string, THREE.Object3D>();
 
@@ -260,6 +277,15 @@ export class Three3DRuntimeController {
       const portals: Array<{ entity: SceneEntity; mesh: THREE.Object3D }> = [];
       const vehicles3d: Array<{ entity: SceneEntity; mesh: THREE.Object3D; speed: number; yaw: number }> = [];
       const pets3d: Array<{ entity: SceneEntity; mesh: THREE.Object3D; followDist: number; speed: number }> = [];
+      const vfxEmitters: Array<{
+        entity: SceneEntity;
+        surface: LiveVfxSurface;
+        sprite: THREE.Sprite;
+        texture: THREE.CanvasTexture;
+        attachToEntityId?: string;
+        offsetY: number;
+      }> = [];
+      const entityObjectMap = new Map<string, THREE.Object3D>();
       const animMixers: Array<{
         mixer: THREE.AnimationMixer;
         actions: Record<string, THREE.AnimationAction>;
@@ -284,6 +310,49 @@ export class Three3DRuntimeController {
         );
         holder.scale.set(ent.scale.x || 1, ent.scale.y || 1, ent.scale.z || 1);
         threeScene.add(holder);
+        entityObjectMap.set(ent.id, holder);
+
+        // CP06 Live VFX Emitter attachment (can stand alone OR attach to any entity)
+        if (ent.components.vfxEmitter) {
+          const vc = ent.components.vfxEmitter;
+          const surface = new LiveVfxSurface({
+            presetId: vc.presetId,
+            customProjectJson: vc.customProjectJson,
+            qualityTier: vc.qualityTier ?? 'medium',
+            loop: vc.loop ?? true,
+          });
+          const atlas = surface.getAtlasInfo();
+          const uv = surface.getCurrentUvOffset();
+          const tex = new THREE.CanvasTexture(atlas.atlasCanvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.repeat.set(uv.repeatX, uv.repeatY);
+          tex.offset.set(uv.x, uv.y);
+          const mat = new THREE.SpriteMaterial({
+            map: tex,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.NormalBlending,
+          });
+          const sprite = new THREE.Sprite(mat);
+          const sc = vc.scale ?? 2.8;
+          sprite.scale.set(sc, sc, 1);
+          sprite.position.set(ent.position.x, ent.position.y + (vc.offsetY ?? 0), ent.position.z);
+          sprite.renderOrder = 10;
+          threeScene.add(sprite);
+          vfxEmitters.push({
+            entity: ent,
+            surface,
+            sprite,
+            texture: tex,
+            attachToEntityId: vc.attachToEntityId,
+            offsetY: vc.offsetY ?? 0,
+          });
+          if (ent.kind === 'vfx_emitter') {
+            continue;
+          }
+        }
 
         if (ent.kind === 'light_3d' || ent.components.light3d) {
           const lc = ent.components.light3d;
@@ -377,18 +446,29 @@ export class Three3DRuntimeController {
           playerBody = world.createRigidBody(desc);
           world.createCollider(RAPIER.ColliderDesc.capsule(0.45, 0.38).setFriction(0.2), playerBody);
         } else if (colCfg && !colCfg.isTrigger && rbCfg) {
+          const isWalkableDeck = ent.tag === 'walkable_deck' || Boolean(ent.properties?.walkableDeck);
+          const halfYaw = (((ent.rotation?.y ?? 0) * Math.PI) / 180) * 0.5;
+          const rotQuat = { x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) };
+          const bodyY = isWalkableDeck ? ent.position.y + 0.18 : ent.position.y;
           const desc =
             rbCfg.bodyType === 'dynamic'
-              ? RAPIER.RigidBodyDesc.dynamic().setTranslation(ent.position.x, ent.position.y, ent.position.z)
-              : RAPIER.RigidBodyDesc.fixed().setTranslation(ent.position.x, ent.position.y, ent.position.z);
+              ? RAPIER.RigidBodyDesc.dynamic()
+                  .setTranslation(ent.position.x, bodyY, ent.position.z)
+                  .setRotation(rotQuat)
+              : RAPIER.RigidBodyDesc.fixed()
+                  .setTranslation(ent.position.x, bodyY, ent.position.z)
+                  .setRotation(rotQuat);
           const body = world.createRigidBody(desc);
-          const sx = Math.max(0.2, (colCfg.size?.x ?? ent.scale.x ?? 1) * 0.5);
-          const sy = Math.max(0.2, (colCfg.size?.y ?? ent.scale.y ?? 1) * 0.5);
-          const sz = Math.max(0.2, (colCfg.size?.z ?? ent.scale.z ?? 1) * 0.5);
+          const scaleX = ent.scale.x ?? 1;
+          const scaleY = ent.scale.y ?? 1;
+          const scaleZ = ent.scale.z ?? 1;
+          const sx = Math.max(0.2, ((colCfg.size?.x ?? 1) * (isWalkableDeck ? scaleX : 1)) * 0.5);
+          const sy = Math.max(0.15, ((colCfg.size?.y ?? 1) * (isWalkableDeck ? scaleY : 1)) * 0.5);
+          const sz = Math.max(0.2, ((colCfg.size?.z ?? 1) * (isWalkableDeck ? scaleZ : 1)) * 0.5);
           const cDesc =
             colCfg.shape === 'sphere'
               ? RAPIER.ColliderDesc.ball(colCfg.radius ?? 0.6)
-              : RAPIER.ColliderDesc.cuboid(sx, sy, sz);
+              : RAPIER.ColliderDesc.cuboid(sx, sy, sz).setFriction(0.9);
           world.createCollider(cDesc, body);
           if (rbCfg.bodyType === 'dynamic') {
             dynamicBodies.push({ body, mesh: holder });
@@ -495,6 +575,7 @@ export class Three3DRuntimeController {
           state: runState,
           playerPos: pPos ? { x: Number(pPos.x.toFixed(2)), y: Number(pPos.y.toFixed(2)), z: Number(pPos.z.toFixed(2)) } : null,
           audioState: this.audio.getDebugState(),
+          activeVfxCount: vfxEmitters.length,
         };
         (window as unknown as { __POP_RUNTIME_3D__?: Telemetry3DRuntime }).__POP_RUNTIME_3D__ = telemetry;
         callbacks.onTelemetry(telemetry);
@@ -565,7 +646,10 @@ export class Three3DRuntimeController {
             }
 
             if (waterMesh) {
-              waterMesh.position.y = (env?.waterLevel ?? -0.05) + Math.sin(now * 0.002) * 0.08;
+              waterMesh.position.y = (env?.waterLevel ?? -0.35) + Math.sin(now * 0.002) * 0.04;
+              if (waterBumpTex) {
+                waterBumpTex.offset.y = (waterBumpTex.offset.y + dtSec * 0.06) % 1;
+              }
             }
             if (ambientParticles) {
               ambientParticles.rotation.y += dtSec * 0.03;
@@ -815,6 +899,24 @@ export class Three3DRuntimeController {
           for (const c of collectibles) {
             if (c.active) c.mesh.rotation.y += dtSec * 1.6;
           }
+
+          // CP06 Step live VFX emitters (CanvasTexture billboard sprites — zero extra WebGL contexts)
+          for (const ve of vfxEmitters) {
+            if (ve.attachToEntityId) {
+              const targetObj = entityObjectMap.get(ve.attachToEntityId);
+              if (targetObj) {
+                ve.sprite.position.set(
+                  targetObj.position.x,
+                  targetObj.position.y + ve.offsetY,
+                  targetObj.position.z
+                );
+              }
+            }
+            if (ve.surface.stepFrameIndex(dtSec)) {
+              const uv = ve.surface.getCurrentUvOffset();
+              ve.texture.offset.set(uv.x, uv.y);
+            }
+          }
         }
 
         renderer.render(threeScene, camera);
@@ -852,6 +954,12 @@ export class Three3DRuntimeController {
             });
           }
         });
+        for (const ve of vfxEmitters) {
+          ve.surface.dispose();
+          ve.texture.dispose();
+          ve.sprite.material.dispose();
+        }
+        vfxEmitters.length = 0;
         modelCache.clear();
         renderer.dispose();
         world.free();

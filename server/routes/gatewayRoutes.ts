@@ -25,6 +25,15 @@ import type {
   Smart2DPerspective,
   Smart2DService,
 } from '../services/smart2dService.js';
+import type {
+  World3DBuildInput,
+  World3DReconstructService,
+} from '../services/world3dReconstructService.js';
+import type {
+  Character3DService,
+  CharacterGenerateInput,
+  CharacterImageInput,
+} from '../services/character3dService.js';
 import { probeHardwareProfile } from '../services/hardwareProbeService.js';
 import { probeAllAssetAdapters } from '../services/assetAdapterService.js';
 import { decodeImageBufferToRgba } from '../services/imageDecoderService.js';
@@ -53,6 +62,8 @@ export interface GatewayRouterDeps {
   naturalEditService?: NaturalEditService;
   projectService?: ProjectService;
   smart2dService?: Smart2DService;
+  world3dReconstructService?: World3DReconstructService;
+  character3dService?: Character3DService;
 }
 
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
@@ -564,6 +575,68 @@ export async function handleGatewayRequest(
       spawnPoint: { x: number; y: number };
     }>(req, 40 * 1024 * 1024);
     sendJson(res, 200, deps.smart2dService.buildConfirmedScene(body));
+    return true;
+  }
+
+  // ---- 3D World Reconstruction (CP01) Routes ----
+  if (pathname === '/api/v1/world3d/capabilities' && method === 'GET') {
+    if (!deps.world3dReconstructService) throw new HttpError(501, 'World3DReconstructService ยังไม่พร้อม');
+    sendJson(res, 200, deps.world3dReconstructService.getCapabilities());
+    return true;
+  }
+
+  if (pathname === '/api/v1/world3d/analyze' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.world3dReconstructService) throw new HttpError(501, 'World3DReconstructService ยังไม่พร้อม');
+    const body = await readJsonBody<{
+      imageBase64?: string;
+      imagePath?: string;
+      maxHouses?: number;
+      maxTrees?: number;
+      terrainSize?: number;
+      segments?: number;
+      waterLevel?: number;
+    }>(req, 24 * 1024 * 1024);
+    sendJson(res, 200, deps.world3dReconstructService.analyzeMap(body));
+    return true;
+  }
+
+  if (pathname === '/api/v1/world3d/build' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.world3dReconstructService) throw new HttpError(501, 'World3DReconstructService ยังไม่พร้อม');
+    const body = await readJsonBody<World3DBuildInput>(req, 40 * 1024 * 1024);
+    sendJson(res, 200, deps.world3dReconstructService.build3DSceneFromPlan(body));
+    return true;
+  }
+
+  // ---- Character3D CP04 Routes ----
+  if (pathname === '/api/v1/character3d/capabilities' && method === 'GET') {
+    if (!deps.character3dService) throw new HttpError(501, 'Character3DService ยังไม่พร้อม');
+    sendJson(res, 200, deps.character3dService.getCapabilities());
+    return true;
+  }
+
+  if (pathname === '/api/v1/character3d/analyze' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.character3dService) throw new HttpError(501, 'Character3DService ยังไม่พร้อม');
+    const body = await readJsonBody<{ images: CharacterImageInput[] }>(req, 36 * 1024 * 1024);
+    sendJson(res, 200, deps.character3dService.analyzeImages(body));
+    return true;
+  }
+
+  if (pathname === '/api/v1/character3d/generate' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.character3dService) throw new HttpError(501, 'Character3DService ยังไม่พร้อม');
+    const body = await readJsonBody<CharacterGenerateInput>(req, 20 * 1024 * 1024);
+    sendJson(res, 200, deps.character3dService.generateCharacter(body));
+    return true;
+  }
+
+  if (pathname === '/api/v1/character3d/set-player' && method === 'POST') {
+    assertUiClientHeader(req);
+    if (!deps.character3dService) throw new HttpError(501, 'Character3DService ยังไม่พร้อม');
+    const body = await readJsonBody<{ projectId: string; modelUrl: string; name?: string }>(req, 1024 * 1024);
+    sendJson(res, 200, deps.character3dService.setAsPlayer(body));
     return true;
   }
 

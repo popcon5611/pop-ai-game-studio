@@ -13,6 +13,7 @@ import {
   PlusSquare,
   Settings,
   ShieldCheck,
+  Sparkles,
   Upload,
   Users,
   Wand2,
@@ -39,6 +40,8 @@ function getScreenIcon(id: ScreenId) {
       return <Box size={15} />;
     case 'character-studio':
       return <Users size={15} />;
+    case 'vfx-studio':
+      return <Sparkles size={15} />;
     case 'asset-library':
       return <Images size={15} />;
     case 'game-modules':

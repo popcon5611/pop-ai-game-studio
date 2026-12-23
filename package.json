@@ -1,6 +1,6 @@
 {
   "name": "pop-ai-game-studio",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "POP AI GAME STUDIO - Local-first no-code 2D/2.5D/3D game creation studio (Foundation V0.1)",
   "type": "module",

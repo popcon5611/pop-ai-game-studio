@@ -1,4 +1,4 @@
-# คู่มือเครื่องมือ MCP & Local API (58 เครื่องมือ — V1.1.0)
+# คู่มือเครื่องมือ MCP & Local API (78 เครื่องมือ — V2.3.0 Preview)
 
 | หมวดหมู่ | เครื่องมือ | สิทธิ์ (Scope) | หน้าที่หลัก |
 |---|---|---|---|
@@ -13,3 +13,5 @@
 | **Playtest & Visual** | `playtest_run`, `visual_capture` | `playtest` / `screenshot` | ทดลองเล่นจริงด้วย Headless Edge (FPS/Errors/Stop) และถ่ายภาพ PNG จริง |
 | **Build Studio** | `build_readiness_check`, `build_toolchains`, `build_export_web`, `build_list_artifacts` | `read` / `build` | ตรวจความพร้อม ตรวจ Toolchain และส่งออก Standalone Web |
 | **Collaboration & Batch** | `lock_acquire`, `lock_release`, `task_list`, `task_update`, `ai_safe_patch`, `batch_execute` | `edit` | ล็อกงานกันเขียนชนกัน, Task Handoff, Safe Patch, Batch สูงสุด 15 คำสั่ง |
+| **Image-to-World / One-Click / Auto-Edit (V1.2–V2.1)** | `image_world_analyze`, `image_world_preview`, `image_world_edit`, `image_world_generate`, `image_world_import`, `image_world_playtest`, `classify_image`, `analyze_image_batch`, `image_to_game`, `generate_world_from_image`, `generate_building_from_image`, `generate_character_from_image`, `generate_ui_from_image`, `inspect_image_quality`, `visual_quality_audit`, `auto_refine_project`, `auto_generate_gameplay`, `natural_language_edit`, `list_asset_adapters`, `probe_hardware_profile` | `read` / `edit` / `playtest` | วิเคราะห์ภาพ, สร้างโลก/อาคาร/ตัวละคร/UI, ตรวจสอบและปรับปรุงอัตโนมัติ (16+ เครื่องมือเพิ่มเติมรวมเป็น 74 เดิม) |
+| **POP VFX STUDIO (V2.3.0 Preview — 4 เครื่องมือใหม่)** | `vfx_list_presets`, `vfx_add_emitter`, `vfx_attach_to_entity`, `vfx_save_custom_effect` | `read` / `edit` | ดูรายการพรีเซต 10 แบบ, วาง VFX ลงฉาก, ผูก VFX กับ Entity, บันทึก Custom Effect JSON ลงโปรเจกต์ |

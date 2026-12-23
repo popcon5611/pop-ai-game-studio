@@ -28,8 +28,9 @@ def hex_to_rgba(h, default=(0.6, 0.55, 0.45, 1.0)):
 
 def make_mat(name, rgba, roughness=0.72, metallic=0.05, emission=None, emission_strength=0.0):
     m = bpy.data.materials.new(name=name)
-    m.use_nodes = True
-    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    if bpy.app.version < (5, 0, 0) and hasattr(m, "use_nodes"):
+        m.use_nodes = True
+    bsdf = m.node_tree.nodes.get("Principled BSDF") if m.node_tree else None
     if bsdf:
         bsdf.inputs["Base Color"].default_value = rgba
         bsdf.inputs["Roughness"].default_value = roughness
@@ -55,15 +56,15 @@ def clear_scene():
 
 def build_house(spec):
     clear_scene()
-    wall_rgba = hex_to_rgba(spec.get("wallHex"), (0.78, 0.68, 0.54, 1.0))
-    roof_rgba = hex_to_rgba(spec.get("roofHex"), (0.20, 0.30, 0.44, 1.0))
+    wall_rgba = hex_to_rgba(spec.get("wallHex"), (0.89, 0.83, 0.72, 1.0))
+    roof_rgba = hex_to_rgba(spec.get("roofHex"), (0.48, 0.24, 0.16, 1.0))
     floors = max(1, min(3, int(spec.get("floors", 1))))
     is_shop = bool(spec.get("isShop", False))
 
-    m_stone = make_mat("StoneFoundation", (0.30, 0.29, 0.28, 1.0), roughness=0.92)
-    m_wall = make_mat("PlasterWall", wall_rgba, roughness=0.82)
-    m_timber = make_mat("TimberBeam", (0.14, 0.08, 0.04, 1.0), roughness=0.78)
-    m_roof = make_mat("ShingledRoof", roof_rgba, roughness=0.64, metallic=0.06)
+    m_stone = make_mat("StoneFoundation", (0.36, 0.34, 0.32, 1.0), roughness=0.92)
+    m_wall = make_mat("PlasterWall", wall_rgba, roughness=0.80)
+    m_timber = make_mat("TimberBeam", (0.24, 0.14, 0.07, 1.0), roughness=0.74)
+    m_roof = make_mat("ShingledRoof", roof_rgba, roughness=0.62, metallic=0.05)
     m_door = make_mat("WoodDoor", (0.22, 0.11, 0.05, 1.0), roughness=0.72)
     m_metal = make_mat("IronTrim", (0.12, 0.13, 0.15, 1.0), roughness=0.45, metallic=0.75)
     m_glass = make_mat("WarmWindow", (1.0, 0.85, 0.45, 1.0), roughness=0.22, emission=(1.0, 0.72, 0.28, 1.0), emission_strength=1.4)

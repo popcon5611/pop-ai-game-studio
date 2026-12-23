@@ -36,6 +36,7 @@ export interface LogicRuntimeState {
   variables: Record<string, number | boolean | string>;
   messages: string[];
   audioEffects?: Array<{ kind: 'sfx' | 'bgm'; url: string }>;
+  vfxEffects?: Array<{ target: string; presetId: string }>;
   traceLog: LogicTraceEntry[];
   stepCounter: number;
 }
@@ -414,6 +415,14 @@ export function dispatchLogicEvent(
         case 'play_bgm':
           if (act.value) {
             state.audioEffects = [...(state.audioEffects ?? []).slice(-12), { kind: 'bgm', url: String(act.value) }];
+          }
+          break;
+        case 'play_vfx':
+          if (act.value) {
+            state.vfxEffects = [
+              ...(state.vfxEffects ?? []).slice(-12),
+              { target: act.target || 'player', presetId: String(act.value) },
+            ];
           }
           break;
         case 'trigger_event':

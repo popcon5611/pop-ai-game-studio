@@ -1,6 +1,6 @@
 # Dependency inventory
 
-Dependencies installed separately by npm retain their licenses; source release does not bundle node_modules. See each installed dependency for its full terms. The V2.2.0 release keeps third-party package versions strictly as declared in `package-lock.json` (including patched `zod@4.6.7`).
+Dependencies installed separately by npm retain their licenses; source release does not bundle node_modules. See each installed dependency for its full terms. The **V2.3.0 Preview** release keeps third-party package versions strictly as declared in `package-lock.json` (including patched `zod@4.6.7`). POP VFX STUDIO procedural shaders and textures are 100% original MIT-licensed code (zero TsubuNova code/assets). Optional external AI tools (Python, OpenCV, Blender, TripoSR, `u2net.onnx`) are NOT bundled.
 
 | Package | Version | Declared license |
 |---|---|---|

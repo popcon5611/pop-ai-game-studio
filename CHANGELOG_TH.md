@@ -1,5 +1,13 @@
 # ประวัติการเปลี่ยนแปลง (CHANGELOG_TH.md)
 
+## [2.3.0] — 2026-12-23: V2.3.0 Preview (World Reconstruction & VFX Update)
+### Added
+- **POP VFX STUDIO:** แท็บ `VFX Studio` (TH/EN), Live WebGL2 Preview, 10 พรีเซตต้นฉบับ, Multi-Layer, Save/Import JSON, Export PNG/16f Flipbook, Action `play_vfx` ใน Visual Logic และ **4 MCP Tools** (รวมทั้งหมด **`78` MCP Tools**)
+- **GPU Flipbook Atlas UV Playback:** เล่น VFX แบบ `60.0 FPS` บน GTX 1060 ใน Three.js 3D (`NormalBlending`) และ CanvasTexture ใน Phaser 2D/2.5D
+- **World3D Reconstruction Preview:** จำแนกมุมภาพ `top_down`/`oblique`, กรองบ้านด้วยรูปร่าง/ขอบ/บริบท + ตัดคริสตัลเรืองแสง, ตรวจจับกำแพงเมืองโค้ง, ป้าย **Confidence % / ไม่แน่ใจ (`Amber?`)** และแก้ไขประเภทวัตถุก่อนยืนยัน
+### Known Limitations
+- เปิดเผยข้อจำกัดครบทั้ง 8 ข้อใน [`RELEASE_NOTES_v2.3.0.md`](./RELEASE_NOTES_v2.3.0.md)
+
 ## [2.2.0] — 2026-12-22: Smart 2D Preview Release
 ### Added
 - **Smart 2D Image-to-Game (`World Studio → Smart 2D (ภาพ→เกม)`):**

@@ -9,6 +9,7 @@ const TOP_TABS: Array<{ id: ScreenId; labelTh: string; labelEn: string }> = [
   { id: 'world-studio', labelTh: 'World Studio', labelEn: 'World Studio' },
   { id: 'model-studio', labelTh: 'Model Studio', labelEn: 'Model Studio' },
   { id: 'character-studio', labelTh: 'Character Studio', labelEn: 'Character Studio' },
+  { id: 'vfx-studio', labelTh: 'VFX Studio', labelEn: 'VFX Studio' },
   { id: 'ui-studio', labelTh: 'UI Studio', labelEn: 'UI Studio' },
   { id: 'visual-logic', labelTh: 'Visual Logic', labelEn: 'Visual Logic' },
   { id: 'ai-studio', labelTh: 'AI Studio', labelEn: 'AI Studio' },

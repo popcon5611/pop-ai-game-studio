@@ -10,6 +10,7 @@ export type ScreenId =
   | 'world-studio'
   | 'model-studio'
   | 'character-studio'
+  | 'vfx-studio'
   | 'asset-library'
   | 'game-modules'
   | 'visual-logic'

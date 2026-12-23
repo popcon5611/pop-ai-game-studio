@@ -38,6 +38,7 @@ import {
 } from './worldGenerator.js';
 import { ImageToWorldPanel } from './ImageToWorldPanel.js';
 import { Smart2DImageToGamePanel } from './Smart2DImageToGamePanel.js';
+import { World3DReconstructPanel } from './World3DReconstructPanel.js';
 
 const TILE_COLORS: Record<TilePaletteType, string> = {
   empty: '#0F172A',
@@ -72,9 +73,9 @@ export function WorldStudioView() {
   } = useStudio();
 
   const isEasy = settings.editorMode === 'easy';
-  const [activeTab, setActiveTab] = useState<'generator' | 'scenes' | 'painter' | 'image-to-world' | 'smart-2d'>(
-    isEasy ? 'generator' : 'painter'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'generator' | 'scenes' | 'painter' | 'image-to-world' | 'smart-2d' | 'world3d-cp01'
+  >(isEasy ? 'generator' : 'painter');
 
   // Easy Generator State
   const [biome, setBiome] = useState<WorldBiome>('forest');
@@ -529,6 +530,14 @@ export function WorldStudioView() {
             onClick={() => setActiveTab('smart-2d')}
           >
             <Sparkles size={14} /> Smart 2D (ภาพ→เกม)
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeTab === 'world3d-cp01' ? 'btn-primary' : ''}`}
+            data-testid="tab-world-3d-cp01"
+            onClick={() => setActiveTab('world3d-cp01')}
+          >
+            <Mountain size={14} /> 3D Reconstruction (CP01)
           </button>
           <button
             type="button"
@@ -1028,6 +1037,7 @@ export function WorldStudioView() {
       )}
       {activeTab === 'image-to-world' && <ImageToWorldPanel />}
       {activeTab === 'smart-2d' && <Smart2DImageToGamePanel />}
+      {activeTab === 'world3d-cp01' && <World3DReconstructPanel />}
     </div>
   );
 }

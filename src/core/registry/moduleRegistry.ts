@@ -82,6 +82,16 @@ export const STUDIO_SCREENS: SubsystemMetadata[] = [
     descriptionEn: 'Create characters, NPCs, enemies, and pets with offline behaviors & 1-click scene spawning.',
   },
   {
+    key: 'vfx-studio',
+    screenId: 'vfx-studio',
+    titleTh: 'VFX Studio',
+    titleEn: 'VFX Studio',
+    status: 'active',
+    milestone: 'V2.2',
+    descriptionTh: 'สร้างและปรับแต่งเอฟเฟกต์อนุภาค (10 พรีเซต) รองรับ Multi-Layer ส่งออก PNG/Flipbook และใช้งานใน 2D/2.5D/3D',
+    descriptionEn: 'Original particle & shader VFX editor (10 presets), Multi-Layer, PNG/Flipbook export & 2D/2.5D/3D runtime.',
+  },
+  {
     key: 'asset-manager',
     screenId: 'asset-library',
     titleTh: 'Asset Library',

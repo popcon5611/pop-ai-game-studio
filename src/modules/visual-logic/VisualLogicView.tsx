@@ -51,6 +51,7 @@ const ACTION_LABELS: Record<LogicActionType, string> = {
   win_game: 'ชนะเกม (Win)',
   lose_game: 'แพ้เกม (Lose)',
   change_scene: 'เปลี่ยนฉาก (Change Scene)',
+  play_vfx: 'เล่นเอฟเฟกต์ VFX (Play VFX)',
   trigger_event: 'เรียก Event ต่อ (Trigger)',
 };
 
